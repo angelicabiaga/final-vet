@@ -682,6 +682,10 @@ export async function printMedicalRecordDocument(record, pet, meta = {}) {
     pdf.setTextColor(...BRAND_LIGHT);
     pdf.text(label.toUpperCase(), left, y);
     y += 5;
+    // Set the body font BEFORE measuring: wrapping measured at the 8pt label
+    // size and then drawn at 10pt made long text run off the right edge.
+    pdf.setFont("helvetica", empty ? "italic" : "normal");
+    pdf.setFontSize(10);
     const lines = pdf.splitTextToSize(naText(value), right - left);
     ensureSpace(lines.length * 5 + 7);
     pdf.setFont("helvetica", empty ? "italic" : "normal");

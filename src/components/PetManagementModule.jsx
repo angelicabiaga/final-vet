@@ -63,6 +63,7 @@ import { getMedicalRecordTemplate } from "../constants/medicalRecordTemplates";
 import PrintPreviewModal from "./PrintPreviewModal";
 import usePrintPreview from "../hooks/usePrintPreview";
 import { pushToast } from "./GlobalToastCenter";
+import { pageItems, PAGE_GAP_STYLE } from "../utils/pagination";
 
 function money(value) {
   return Number(value || 0).toLocaleString("en-PH", { style: "currency", currency: "PHP" });
@@ -2260,9 +2261,11 @@ export default function PetManagementModule({
             </button>
 
             <div className="pagination-pages">
-              {Array.from({ length: totalPages }, (_, index) => index + 1).map(
-                (pageNumber) => (
-                  <button
+              {pageItems(currentPage, totalPages).map(
+                (pageNumber, index) => pageNumber === "gap" ? (
+                <span key={`gap-${index}`} style={PAGE_GAP_STYLE} aria-hidden="true">…</span>
+              ) : (
+                <button
                     key={pageNumber}
                     type="button"
                     aria-current={

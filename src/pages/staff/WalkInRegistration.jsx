@@ -22,6 +22,7 @@ import AppShell from "../../components/AppShell";
 import AppointmentForm from "../../components/AppointmentForm";
 import { getLatestConsultationDates, getPetOwnerProfile, getPetOwnersDirectory, getPets } from "../../services/petService";
 import { formatDateLong, formatPetAge } from "../../utils/timeFormat";
+import { pageItems, PAGE_GAP_STYLE } from "../../utils/pagination";
 
 // Human-readable Pet Owner ID, derived from the existing profiles.id uuid
 // -- no new column. Same "prefix + first 8 hex chars, uppercased"
@@ -369,8 +370,10 @@ export default function WalkInRegistration({ profile }) {
                 </button>
 
                 <div className="wr-pagination-pages">
-                  {Array.from({ length: totalPages }, (_, index) => index + 1).map((pageNumber) => (
-                    <button
+                  {pageItems(currentPage, totalPages).map((pageNumber, index) => pageNumber === "gap" ? (
+                <span key={`gap-${index}`} style={PAGE_GAP_STYLE} aria-hidden="true">…</span>
+              ) : (
+                <button
                       key={pageNumber}
                       type="button"
                       aria-current={pageNumber === currentPage ? "page" : undefined}

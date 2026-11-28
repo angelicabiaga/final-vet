@@ -68,6 +68,7 @@ import {
   subscribeToTransactions,
   voidStalePendingTransactions,
 } from "../../services/transactionService";
+import { pageItems, PAGE_GAP_STYLE } from "../../utils/pagination";
 
 const GCASH_EXPIRY_SECONDS = 5 * 60;
 const PAYMENT_METHODS = ["Cash", "GCash", "Split Payment"];
@@ -402,8 +403,10 @@ function OutstandingPrescriptions({ profile, embedded }) {
             <ChevronLeft size={18} />
           </button>
           <div className="history-pagination-pages">
-            {Array.from({ length: totalPages }, (_, index) => index + 1).map((pageNumber) => (
-              <button
+            {pageItems(currentPage, totalPages).map((pageNumber, index) => pageNumber === "gap" ? (
+                <span key={`gap-${index}`} style={PAGE_GAP_STYLE} aria-hidden="true">…</span>
+              ) : (
+                <button
                 key={pageNumber}
                 type="button"
                 className={pageNumber === currentPage ? "active" : ""}
@@ -792,8 +795,10 @@ function PaymentTransactionHistory({ profile }) {
           </button>
 
           <div className="history-pagination-pages">
-            {Array.from({ length: totalPages }, (_, index) => index + 1).map((pageNumber) => (
-              <button
+            {pageItems(currentPage, totalPages).map((pageNumber, index) => pageNumber === "gap" ? (
+                <span key={`gap-${index}`} style={PAGE_GAP_STYLE} aria-hidden="true">…</span>
+              ) : (
+                <button
                 key={pageNumber}
                 type="button"
                 className={pageNumber === currentPage ? "active" : ""}
