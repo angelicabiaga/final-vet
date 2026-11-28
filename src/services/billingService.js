@@ -157,14 +157,40 @@ export async function getConsultationForBilling(queueEntryId) {
     .map((transaction) => transaction.id);
   const alreadyBilled = activePriorTransactionIds.length > 0;
 
-  let alreadyBilledItemIds = new Set();
+  // What an earlier bill for this visit already covered, per pet.
+  // transaction_items has no pet_id: a prescribed line's pet is its
+  // prescription's pet_id. A line with no prescription (a test/service)
+  // can't be tied to a pet, so it's counted per item and used up one pet
+  // at a time below -- 2 earlier "CBC" lines cover 2 pets' CBCs.
+  const billedPetItemKeys = new Set();
+  const billedUnlinkedCountByItem = new Map();
   if (activePriorTransactionIds.length) {
     const { data: priorItems, error: priorItemsError } = await supabase
       .from("transaction_items")
-      .select("inventory_item_id")
+      .select("inventory_item_id,prescription_id")
       .in("transaction_id", activePriorTransactionIds);
     if (priorItemsError) throw new Error(`Unable to check this visit's billed items: ${priorItemsError.message}`);
-    alreadyBilledItemIds = new Set((priorItems || []).map((row) => row.inventory_item_id).filter(Boolean));
+
+    const priorRxIds = uniq((priorItems || []).map((row) => row.prescription_id));
+    const rxPetById = new Map();
+    if (priorRxIds.length) {
+      const { data: priorRx, error: priorRxError } = await supabase
+        .from("prescriptions")
+        .select("id,pet_id")
+        .in("id", priorRxIds);
+      if (priorRxError) throw new Error(`Unable to check this visit's billed prescriptions: ${priorRxError.message}`);
+      (priorRx || []).forEach((rx) => rxPetById.set(rx.id, rx.pet_id));
+    }
+
+    (priorItems || []).forEach((row) => {
+      if (!row.inventory_item_id) return;
+      const rxPetId = row.prescription_id ? rxPetById.get(row.prescription_id) : null;
+      if (rxPetId) {
+        billedPetItemKeys.add(`${rxPetId}:${row.inventory_item_id}`);
+      } else {
+        billedUnlinkedCountByItem.set(row.inventory_item_id, (billedUnlinkedCountByItem.get(row.inventory_item_id) || 0) + 1);
+      }
+    });
   }
 
   const [petsResult, profilesResult] = await Promise.all([
@@ -183,32 +209,37 @@ export async function getConsultationForBilling(queueEntryId) {
     recordsByPet.get(record.pet_id || entry.pet_id)?.push(record);
   });
 
-  // Items are de-duplicated within one pet (its several templates may list
-  // the same item), but never across pets: the same vaccine given to two
-  // pets is two vaccines. Same item across pets becomes one cart line with
-  // the quantities added up, tagged with which pets it was for.
-  const itemsById = new Map();
+  // One entry per pet per item. Items are de-duplicated within one pet (its
+  // several templates may list the same item) but never across pets: the
+  // same vaccine for two dogs is two entries, each carrying its own pet and
+  // medical record, so each becomes its own prescription and its own bill
+  // line.
+  const unlinkedLeft = new Map(billedUnlinkedCountByItem);
+  const inventoryItems = [];
   recordsByPet.forEach((petRecords, petId) => {
     const seenForPet = new Set();
     petRecords.forEach((record) => {
       (record.template_data?.inventoryItems || []).forEach((item) => {
-        if (item.isNA || seenForPet.has(item.id) || alreadyBilledItemIds.has(item.id)) return;
+        if (!item?.id || item.isNA || seenForPet.has(item.id)) return;
         seenForPet.add(item.id);
-        const quantity = Math.max(1, Math.round(Number(item.quantity) || 1));
-        const existing = itemsById.get(item.id);
-        if (existing) {
-          existing.quantity += quantity;
-          existing.petNames.push(petName(petId));
-        } else {
-          itemsById.set(item.id, { ...item, quantity, petNames: [petName(petId)] });
-        }
+        if (billedPetItemKeys.has(`${petId}:${item.id}`)) return;
+        const unlinked = unlinkedLeft.get(item.id) || 0;
+        if (unlinked > 0) { unlinkedLeft.set(item.id, unlinked - 1); return; }
+        inventoryItems.push({
+          ...item,
+          quantity: Math.max(1, Math.round(Number(item.quantity) || 1)),
+          petId,
+          petName: petName(petId),
+          petNames: [petName(petId)],
+          medicalRecordId: record.id,
+        });
       });
     });
   });
-  const inventoryItems = Array.from(itemsById.values());
 
   // One checkup fee per pet that was actually seen (has a record), taken
-  // from that pet's first record.
+  // from that pet's first record (default ₱500). A pet with several records
+  // in the same visit is still counted once.
   const consultationFee = Array.from(recordsByPet.values())
     .filter((petRecords) => petRecords.length)
     .reduce((sum, petRecords) => sum + Number(petRecords[0].consultation_fee ?? 500), 0);
@@ -237,6 +268,7 @@ export async function getConsultationForBilling(queueEntryId) {
     pet: petsById.get(entry.pet_id) || pets[0] || null,
     pets,
     petsWithoutRecord,
+    petsWithRecordCount: Array.from(recordsByPet.values()).filter((petRecords) => petRecords.length).length,
     owner: profilesById.get(entry.owner_id) || null,
     veterinarian: profilesById.get(entry.veterinarian_id) || null,
     consultationFee: alreadyBilled ? 0 : consultationFee,
@@ -264,8 +296,11 @@ export function subscribeToPendingBilling(callback) {
 
 /**
  * The first time staff opens the checkout screen for a consultation, one
- * prescriptions row is created per Medicine item, seeded with the quantity
- * the vet set on the record (falling back to 1 if it wasn't specified).
+ * prescriptions row is created per pet per Medicine item, seeded with the
+ * quantity the vet set on that pet's record (falling back to 1). Each item
+ * carries its own petId / medicalRecordId (the medical record's pet), so two
+ * pets in one visit prescribed the same item get two separate prescriptions
+ * -- unique per (queue_entry_id, pet_id, inventory_item_id).
  * upsert with ignoreDuplicates so re-opening the same checkout never resets
  * progress already made on a prescription, and so a quantity typo can still
  * be corrected via updatePrescribedQuantity before any purchase is made.
@@ -273,23 +308,32 @@ export function subscribeToPendingBilling(callback) {
 export async function syncPrescriptions({ queueEntryId, medicalRecordId, petId, ownerId, veterinarianId, medicineItems }, profile) {
   if (!queueEntryId || !medicineItems?.length) return getPrescriptionsForConsultation(queueEntryId);
 
-  const rows = medicineItems.map((item) => ({
-    queue_entry_id: queueEntryId,
-    medical_record_id: medicalRecordId || null,
-    pet_id: petId,
-    owner_id: ownerId,
-    veterinarian_id: veterinarianId || null,
-    inventory_item_id: item.id,
-    item_name: item.item_name,
-    unit_price: Number(item.unit_price || 0),
-    prescribed_quantity: Math.max(1, Math.round(Number(item.quantity) || 1)),
-    sig: item.sig?.trim() || null,
-    created_by: profile?.id || null,
-  }));
+  const rowsByKey = new Map();
+  medicineItems.forEach((item) => {
+    const rowPetId = item.petId || petId;
+    if (!rowPetId || !item.id) return;
+    const key = `${rowPetId}:${item.id}`;
+    if (rowsByKey.has(key)) return;
+    rowsByKey.set(key, {
+      queue_entry_id: queueEntryId,
+      medical_record_id: item.medicalRecordId || medicalRecordId || null,
+      pet_id: rowPetId,
+      owner_id: ownerId,
+      veterinarian_id: veterinarianId || null,
+      inventory_item_id: item.id,
+      item_name: item.item_name,
+      unit_price: Number(item.unit_price || 0),
+      prescribed_quantity: Math.max(1, Math.round(Number(item.quantity) || 1)),
+      sig: item.sig?.trim() || null,
+      created_by: profile?.id || null,
+    });
+  });
+  const rows = Array.from(rowsByKey.values());
+  if (!rows.length) return getPrescriptionsForConsultation(queueEntryId);
 
   const { error } = await supabase
     .from("prescriptions")
-    .upsert(rows, { onConflict: "queue_entry_id,inventory_item_id", ignoreDuplicates: true });
+    .upsert(rows, { onConflict: "queue_entry_id,pet_id,inventory_item_id", ignoreDuplicates: true });
   if (error) throw new Error(`Unable to prepare prescription tracking: ${error.message}`);
 
   return getPrescriptionsForConsultation(queueEntryId);
@@ -304,6 +348,12 @@ export async function getPrescriptionsForConsultation(queueEntryId) {
     .order("item_name", { ascending: true });
   if (error) throw new Error(`Unable to load prescriptions: ${error.message}`);
   return data || [];
+}
+
+// A prescription is unique per (visit, pet, item) -- the key to match a
+// pet's billed item to its own prescription. Never match by item alone.
+export function prescriptionKey(petId, inventoryItemId) {
+  return `${petId}:${inventoryItemId}`;
 }
 
 /**

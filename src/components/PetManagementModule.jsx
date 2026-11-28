@@ -1104,10 +1104,13 @@ export default function PetManagementModule({
     if (!record.queue_entry_id || billingByRecordId[record.id]) return;
     setBillingByRecordId((current) => ({ ...current, [record.id]: { loading: true } }));
     try {
-      const [invoices, prescriptions] = await Promise.all([
+      const [invoices, visitPrescriptions] = await Promise.all([
         getTransactionsForQueueEntry(record.queue_entry_id),
         getPrescriptionsForConsultation(record.queue_entry_id),
       ]);
+      // A multi-pet visit shares one queue_entry_id: keep only this pet's
+      // prescriptions so Dog A's record never shows Dog B's medicines.
+      const prescriptions = visitPrescriptions.filter((rx) => !record.pet_id || !rx.pet_id || rx.pet_id === record.pet_id);
       const purchaseHistory = await getPrescriptionPurchaseHistory(prescriptions.map((rx) => rx.id));
       const purchaseHistoryByRxId = purchaseHistory.reduce((map, row) => {
         (map[row.prescription_id] ||= []).push(row);

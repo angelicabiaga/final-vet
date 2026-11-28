@@ -8,8 +8,9 @@
 -- source item, it is deleted outright -- the product ends up as one row,
 -- not an empty duplicate sitting in the Deactivated list forever.
 --
--- A prescriptions row is unique per (queue_entry_id, inventory_item_id), so
--- if one visit somehow prescribed both the source and target already, the
+-- A prescriptions row is unique per (queue_entry_id, pet_id,
+-- inventory_item_id) -- see PRESCRIPTIONS_PER_PET_UNIQUE.sql -- so if one
+-- pet in one visit somehow was prescribed both the source and target, the
 -- repoint would collide -- that case raises a clear error instead of
 -- silently losing a row, and the merge is rolled back entirely (nothing
 -- changes) so it can be resolved by hand first.

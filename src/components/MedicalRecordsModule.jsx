@@ -484,7 +484,12 @@ export default function MedicalRecordsModule({
     setHistoryPrescriptions((current) => ({ ...current, [viewingHistoryId]: { loading: true, data: [] } }));
     getPrescriptionsForConsultation(record.queue_entry_id)
       .then((rows) => {
-        const scoped = rows.filter((rx) => !rx.medical_record_id || rx.medical_record_id === record.id);
+        // Only this record's prescriptions -- and in a multi-pet visit, only
+        // this record's pet (rows without a medical_record_id fall back to
+        // matching by pet).
+        const scoped = rows.filter((rx) => rx.medical_record_id
+          ? rx.medical_record_id === record.id
+          : !record.pet_id || !rx.pet_id || rx.pet_id === record.pet_id);
         setHistoryPrescriptions((current) => ({ ...current, [record.id]: { loading: false, data: scoped } }));
       })
       .catch((prescriptionError) => {
