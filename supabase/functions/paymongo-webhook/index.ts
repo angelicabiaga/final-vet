@@ -97,6 +97,24 @@ Deno.serve(async (req) => {
       const paymentData = await paymentResponse.json();
 
       if (!paymentResponse.ok) {
+        // The app's backup check (check-gcash-payment) may have charged this
+        // source a moment ago. If PayMongo says it's already paid, the bill
+        // is (or is being) settled -- don't cancel it.
+        const sourceCheck = await fetch(`https://api.paymongo.com/v1/sources/${sourceId}`, {
+          headers: { Authorization: authHeader },
+        }).then((response) => response.json()).catch(() => null);
+        if (String(sourceCheck?.data?.attributes?.status || "").toLowerCase() === "paid") {
+          const { data: paidTransaction } = await supabase
+            .from("transactions")
+            .select("id")
+            .eq("paymongo_source_id", sourceId)
+            .maybeSingle();
+          if (paidTransaction?.id) {
+            await supabase.rpc("pawcruz_settle_pos_transaction", { p_transaction_id: paidTransaction.id, p_payment_id: null });
+          }
+          return json({ received: true, alreadyCharged: true });
+        }
+
         const { data: cancelledTransaction } = await supabase
           .from("transactions")
           .select("id")

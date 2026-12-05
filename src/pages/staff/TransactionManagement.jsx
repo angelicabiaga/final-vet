@@ -55,6 +55,7 @@ import {
   syncPrescriptions,
 } from "../../services/billingService";
 import {
+  checkGcashPayment,
   checkoutTransaction,
   collectBalancePayment,
   getTransactionAuditTrail,
@@ -1353,8 +1354,14 @@ export function NewTransaction({ profile }) {
 
   useEffect(() => {
     if (gcashStatus !== "waiting" || !gcashTransactionId) return undefined;
+    let tick = 0;
     gcashPollRef.current = window.setInterval(async () => {
       try {
+        // Backup for the PayMongo webhook: every other tick (~7s), ask
+        // PayMongo directly whether the customer has paid. If so this marks
+        // the bill Paid, and the status read just below picks it up.
+        tick += 1;
+        if (tick % 2 === 0) await checkGcashPayment(gcashTransactionId);
         const transaction = await pollTransactionStatus(gcashTransactionId, { timeoutMs: 2500, intervalMs: 1000 });
         if (["Paid", "Partially Paid"].includes(transaction.payment_status)) { stopGcashTimers(); setGcashModal((current) => current ? { ...current, status: "paid" } : current); }
         if (["Cancelled", "Voided"].includes(transaction.payment_status)) { stopGcashTimers(); setGcashModal((current) => current ? { ...current, status: "cancelled" } : current); }

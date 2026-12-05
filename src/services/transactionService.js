@@ -194,6 +194,23 @@ function gcashReturnBaseUrl() {
   return (process.env.REACT_APP_PUBLIC_SITE_URL || DEFAULT_PUBLIC_SITE_URL).replace(/\/+$/, "");
 }
 
+// Backup for the PayMongo webhook: asks PayMongo directly whether this GCash
+// QR has been paid, and if so collects it and marks the bill Paid. Called
+// every few seconds while the QR is open. Never throws -- a failed check
+// just means "try again on the next tick".
+export async function checkGcashPayment(transactionId) {
+  if (!transactionId) return null;
+  try {
+    const { data, error } = await supabase.functions.invoke("check-gcash-payment", {
+      body: { transactionId },
+    });
+    if (error) return null;
+    return data || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function initiateGcashPayment(transactionId, amount) {
   const base = gcashReturnBaseUrl();
   const successUrl = `${base}/gcash-return?tx=${transactionId}&result=success`;
