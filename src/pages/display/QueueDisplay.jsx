@@ -2,21 +2,80 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
-import { Clock3, HeartPulse } from 'lucide-react';
+import { Clock3, HeartPulse, Volume2, VolumeX } from 'lucide-react';
 
 import {
   getQueue,
   subscribeToQueue,
 } from '../../services/queueService';
 import { formatClockTime } from '../../utils/timeFormat';
+import { stripDrTitle } from '../../utils/vetName';
+import chimeUrl from '../../assets/reference/notification/notification_sound.mp3';
 
 const QUEUE_REFRESH_INTERVAL_MS = 15_000;
+
+// --- Voice announcement ("Now serving Q 1 1 0 1, Curly ...") -------------
+// How many times each call is spoken.
+const ANNOUNCE_REPEAT = 1;
+const SOUND_PREF_KEY = 'pawcruz.queueDisplay.voice';
+const speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+
+const petNamesOf = (row) => {
+  const names = row.pets?.length
+    ? row.pets.map((pet) => pet.pet_name).filter(Boolean)
+    : [row.pet?.pet_name].filter(Boolean);
+  if (names.length <= 1) return names[0] || '';
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+};
+
+// "Q-1101" -> "Q, 1 1 0 1" so it's read digit by digit, not "Q minus 1101".
+const spokenQueueNumber = (queueNumber) => String(queueNumber || '')
+  .replace(/-/g, ' ')
+  .replace(/(\d)/g, ' $1 ')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+function buildAnnouncement(row, doctor) {
+  const pets = petNamesOf(row);
+  const vet = stripDrTitle(doctor || '');
+  return [
+    `Now serving, queue number ${spokenQueueNumber(row.queue_number)}`,
+    pets && `${pets}`,
+    vet && `Please proceed to Doctor ${vet}`,
+  ].filter(Boolean).join('. ') + '.';
+}
+
+function pickVoice() {
+  const voices = window.speechSynthesis.getVoices();
+  return voices.find((voice) => /en[-_]PH/i.test(voice.lang))
+    || voices.find((voice) => /en[-_]US/i.test(voice.lang) && /female|zira|samantha|aria|jenny/i.test(voice.name))
+    || voices.find((voice) => /^en/i.test(voice.lang))
+    || null;
+}
+
+function readSoundPref() {
+  try { return localStorage.getItem(SOUND_PREF_KEY) !== 'off'; } catch { return true; }
+}
+function writeSoundPref(on) {
+  try { localStorage.setItem(SOUND_PREF_KEY, on ? 'on' : 'off'); } catch { /* ignore */ }
+}
 
 export default function QueueDisplay() {
   const [rows, setRows] = useState([]);
   const [now, setNow] = useState(new Date());
+  // Browsers block sound until someone clicks the page once, so the display
+  // starts "locked" and asks for one click. voiceOn is the saved on/off.
+  const [audioUnlocked, setAudioUnlocked] = useState(false);
+  const [voiceOn, setVoiceOn] = useState(readSoundPref);
+  const lastServingByLane = useRef(null);
+  const chimeRef = useRef(null);
+  const unlockedAtRef = useRef(0);
+  // Set when sound is switched on, so the effect below calls out everyone
+  // currently being served -- an instant check that sound works.
+  const announceAllRef = useRef(false);
 
   const load = useCallback(
     () => getQueue().then(setRows).catch(console.error),
@@ -47,6 +106,91 @@ export default function QueueDisplay() {
     };
   }, [load]);
 
+  const unlockAudio = useCallback(() => {
+    if (audioUnlocked) return;
+    unlockedAtRef.current = Date.now();
+    announceAllRef.current = true;
+    setAudioUnlocked(true);
+    try {
+      chimeRef.current = chimeRef.current || new Audio(chimeUrl);
+      chimeRef.current.volume = 0;
+      chimeRef.current.play().then(() => {
+        chimeRef.current.pause();
+        chimeRef.current.currentTime = 0;
+        chimeRef.current.volume = 1;
+      }).catch(() => { chimeRef.current.volume = 1; });
+    } catch { /* ignore */ }
+    if (speechSupported) {
+      // A silent utterance inside the click unlocks speech for later calls.
+      const warmUp = new SpeechSynthesisUtterance(' ');
+      warmUp.volume = 0;
+      window.speechSynthesis.speak(warmUp);
+    }
+  }, [audioUnlocked]);
+
+  // Any click/tap/key on the display unlocks sound.
+  useEffect(() => {
+    if (audioUnlocked) return undefined;
+    window.addEventListener('pointerdown', unlockAudio);
+    window.addEventListener('keydown', unlockAudio);
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+    };
+  }, [audioUnlocked, unlockAudio]);
+
+  // Voices load asynchronously in some browsers; ask early.
+  useEffect(() => {
+    if (speechSupported) window.speechSynthesis.getVoices();
+    return () => { if (speechSupported) window.speechSynthesis.cancel(); };
+  }, []);
+
+  const announce = useCallback((calls) => {
+    if (!calls.length) return;
+    const speakAll = () => {
+      if (!speechSupported) return;
+      const voice = pickVoice();
+      calls.forEach((text) => {
+        for (let i = 0; i < ANNOUNCE_REPEAT; i += 1) {
+          const utterance = new SpeechSynthesisUtterance(text);
+          if (voice) utterance.voice = voice;
+          utterance.lang = voice?.lang || 'en-US';
+          utterance.rate = 0.9;
+          utterance.volume = 1;
+          window.speechSynthesis.speak(utterance);
+        }
+      });
+    };
+    try {
+      chimeRef.current = chimeRef.current || new Audio(chimeUrl);
+      const chime = chimeRef.current;
+      chime.currentTime = 0;
+      chime.onended = () => { chime.onended = null; speakAll(); };
+      chime.play().catch(() => { chime.onended = null; speakAll(); });
+    } catch {
+      speakAll();
+    }
+  }, []);
+
+  const toggleVoice = () => {
+    // The first click on the speaker just switches sound on (it is what
+    // unlocked audio) -- it must not immediately mute it again.
+    const justUnlocked = !audioUnlocked || Date.now() - unlockedAtRef.current < 1000;
+    unlockAudio();
+    if (justUnlocked) {
+      setVoiceOn(true);
+      writeSoundPref(true);
+      return;
+    }
+    setVoiceOn((current) => {
+      const next = !current;
+      writeSoundPref(next);
+      if (next) announceAllRef.current = true;
+      if (!next && speechSupported) window.speechSynthesis.cancel();
+      return next;
+    });
+  };
+
   const lanes = useMemo(() => {
     const groupedLanes = {};
 
@@ -59,6 +203,30 @@ export default function QueueDisplay() {
 
     return Object.entries(groupedLanes);
   }, [rows]);
+
+  // Announce whenever a lane's "Now Serving" changes to a new patient.
+  // The first load only remembers what's already showing, so opening or
+  // refreshing the display never re-calls everyone.
+  useEffect(() => {
+    const current = new Map();
+    lanes.forEach(([doctor, list]) => {
+      const serving = list.find((row) => row.status === 'Serving');
+      if (serving) current.set(doctor, serving);
+    });
+    const previous = lastServingByLane.current;
+    lastServingByLane.current = new Map(
+      [...current].map(([doctor, row]) => [doctor, row.id]),
+    );
+    if (!voiceOn || !audioUnlocked) return;
+    const announceAll = announceAllRef.current;
+    announceAllRef.current = false;
+    if (!previous && !announceAll) return;
+    const calls = [];
+    current.forEach((row, doctor) => {
+      if (announceAll || previous?.get(doctor) !== row.id) calls.push(buildAnnouncement(row, doctor));
+    });
+    announce(calls);
+  }, [lanes, voiceOn, audioUnlocked, announce]);
 
   return (
     <>
@@ -204,6 +372,59 @@ export default function QueueDisplay() {
           border: 1px solid rgba(255, 255, 255, 0.28);
           border-radius: 16px;
           background: rgba(8, 45, 69, 0.28);
+        }
+
+        .queue-voice-toggle {
+          width: 38px;
+          height: 38px;
+          display: grid;
+          place-items: center;
+          flex: 0 0 auto;
+          padding: 0;
+          color: #d7f2ff;
+          border: 1px solid rgba(255, 255, 255, 0.35);
+          border-radius: 12px;
+          background: rgba(255, 255, 255, 0.08);
+          cursor: pointer;
+        }
+
+        .queue-voice-toggle.on {
+          color: #0e6c91;
+          background: #dcf4ff;
+        }
+
+        .queue-display-clock .queue-voice-toggle svg {
+          color: inherit;
+        }
+
+        .queue-serving.callable {
+          cursor: pointer;
+        }
+
+        .queue-voice-unlock {
+          position: fixed;
+          left: 50%;
+          bottom: 22px;
+          z-index: 20;
+          transform: translateX(-50%);
+          display: inline-flex;
+          align-items: center;
+          gap: 9px;
+          padding: 12px 20px;
+          color: #ffffff;
+          border: 0;
+          border-radius: 999px;
+          background: rgba(14, 68, 99, 0.92);
+          box-shadow: 0 12px 30px rgba(7, 46, 76, 0.35);
+          font-size: 15px;
+          font-weight: 800;
+          cursor: pointer;
+          animation: queue-voice-pulse 1.8s ease-in-out infinite;
+        }
+
+        @keyframes queue-voice-pulse {
+          0%, 100% { box-shadow: 0 12px 30px rgba(7, 46, 76, 0.35); }
+          50% { box-shadow: 0 0 0 8px rgba(134, 216, 255, 0.35); }
         }
 
         .queue-display-clock svg {
@@ -596,6 +817,15 @@ export default function QueueDisplay() {
           </div>
 
           <div className='queue-display-clock'>
+            <button
+              type='button'
+              className={`queue-voice-toggle${voiceOn && audioUnlocked ? ' on' : ''}`}
+              onClick={toggleVoice}
+              title={voiceOn ? 'Voice announcements on — click to mute' : 'Voice announcements off — click to turn on'}
+              aria-label={voiceOn ? 'Mute voice announcements' : 'Turn on voice announcements'}
+            >
+              {voiceOn ? <Volume2 size={20} /> : <VolumeX size={20} />}
+            </button>
             <Clock3 size={28} strokeWidth={2.1} />
             <div>
               <strong>
@@ -611,6 +841,12 @@ export default function QueueDisplay() {
             </div>
           </div>
         </header>
+
+        {voiceOn && !audioUnlocked && speechSupported && (
+          <button type='button' className='queue-voice-unlock' onClick={unlockAudio}>
+            <Volume2 size={18} /> Click anywhere to turn on voice announcements
+          </button>
+        )}
 
         <main className='queue-lanes'>
           {lanes.map(([doctor, list]) => {
@@ -631,7 +867,18 @@ export default function QueueDisplay() {
                   </span>
                 </header>
 
-                <div className='queue-serving'>
+                <div
+                  className={`queue-serving${serving ? ' callable' : ''}`}
+                  title={serving ? 'Click to call this number again' : undefined}
+                  onClick={() => {
+                    if (!serving) return;
+                    // The click that first turns sound on already calls
+                    // everyone out -- don't say this one twice.
+                    const justUnlocked = !audioUnlocked || Date.now() - unlockedAtRef.current < 1000;
+                    unlockAudio();
+                    if (voiceOn && !justUnlocked) announce([buildAnnouncement(serving, doctor)]);
+                  }}
+                >
                   <p className='queue-serving-label'>Now Serving</p>
                   <strong className='queue-serving-number'>
                     {serving?.queue_number || '---'}
