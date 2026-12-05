@@ -52,6 +52,8 @@ import { parseConsultationInsight } from "../utils/predictiveHealthParsing";
 import { getInventoryItems } from "../services/inventoryService";
 import { printMedicalRecordDocument, downloadPrescriptionPadPdf } from "../utils/invoicePdf";
 import ConfirmDialog from "./ConfirmDialog";
+import { PhotoCompareModal, RecordPhotoEditor, RecordPhotoGallery } from "./MedicalRecordPhotos";
+import { photosOf } from "../services/medicalRecordPhotoService";
 import ConsultationHealthInsight from "./ConsultationHealthInsight";
 import { withDrTitle } from "../utils/vetName";
 import PrintPreviewModal from "./PrintPreviewModal";
@@ -618,6 +620,32 @@ export default function MedicalRecordsModule({
         : [],
     [records, queueContext, form.petId]
   );
+
+  // Photo comparison: this visit's photos (the form being edited plus this
+  // pet's other templates saved this visit) and every past visit's photos
+  // for the same pet, newest first.
+  const [photoCompareOpen, setPhotoCompareOpen] = useState(false);
+  const photoCompareSources = useMemo(() => {
+    const sources = [];
+    const currentPhotos = photosOf({ templateData: form.templateData });
+    if (currentPhotos.length) {
+      sources.push({ id: "current", title: activeTemplate.label, subtitle: "This visit", isCurrent: true, photos: currentPhotos });
+    }
+    visitSavedRecords
+      .filter((record) => record.id !== form.id)
+      .forEach((record) => {
+        const photos = photosOf(record);
+        if (photos.length) sources.push({ id: record.id, title: getMedicalRecordTemplate(record.record_template).label, subtitle: "This visit", isCurrent: true, photos });
+      });
+    historyRecords
+      .filter((record) => record.pet_id === form.petId || !record.pet_id)
+      .forEach((record) => {
+        const photos = photosOf(record);
+        if (photos.length) sources.push({ id: record.id, title: getMedicalRecordTemplate(record.record_template).label, subtitle: formatDateLong(record.consultation_date), isCurrent: false, photos });
+      });
+    return sources;
+  }, [form.templateData, form.id, form.petId, activeTemplate.label, visitSavedRecords, historyRecords]);
+  const photoCompareCount = photoCompareSources.reduce((sum, source) => sum + source.photos.length, 0);
 
   const visitSavedTemplateValues = useMemo(
     () => visitSavedRecords.map((record) => record.record_template),
@@ -2112,6 +2140,12 @@ export default function MedicalRecordsModule({
               </aside>
 
               <section className="mr-panel">
+                {photoCompareOpen && (
+                  <PhotoCompareModal
+                    sources={photoCompareSources}
+                    onClose={() => setPhotoCompareOpen(false)}
+                  />
+                )}
                 {viewingHistoryRecord ? (
                   <div className="mrp-history-view">
                     <div className="mrp-history-view-head">
@@ -2217,6 +2251,11 @@ export default function MedicalRecordsModule({
                         <p>{viewingHistoryRecord.veterinarian_notes || "No additional notes."}</p>
                       </div>
                     </div>
+
+                    <RecordPhotoGallery
+                      photos={photosOf(viewingHistoryRecord)}
+                      onCompare={photoCompareCount >= 2 ? () => setPhotoCompareOpen(true) : undefined}
+                    />
 
                     {viewingHistoryRecord.follow_up_date && (
                       <p className="mrp-history-followup">
@@ -3131,6 +3170,16 @@ export default function MedicalRecordsModule({
                   )}
                 </div>
               </div>
+
+              <RecordPhotoEditor
+                photos={form.templateData?.photos || []}
+                onChange={(photos) => updateTemplateData({ photos })}
+                petId={form.petId}
+                profile={profile}
+                disabled={saving}
+                canCompare={photoCompareCount >= 2}
+                onCompare={() => setPhotoCompareOpen(true)}
+              />
 
               <label className="wide">
                 Test / Medicine / Vaccine Given

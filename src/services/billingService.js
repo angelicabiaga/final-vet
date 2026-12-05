@@ -149,11 +149,14 @@ export async function getConsultationForBilling(queueEntryId) {
   if (priorError) throw new Error(`Unable to check this visit's billing history: ${priorError.message}`);
 
   // Voided/Cancelled transactions never happened financially, so they don't
-  // count as "already billed" -- everything else (Paid, Partially Paid,
-  // Pending, Unpaid, Refunded) does, since the fee/items were genuinely
-  // charged at some point.
+  // count as "already billed". A "Pending" one doesn't either: it's a GCash
+  // attempt that hasn't been paid (it may have failed half-way and never
+  // got a QR). Counting it made the checkout show ₱0 with no items. The
+  // checkout screen handles a Pending bill itself -- it reopens its QR, or
+  // cancels it when it has none -- before any new bill is created.
+  // Paid, Partially Paid, Unpaid and Refunded do count.
   const activePriorTransactionIds = (priorTransactions || [])
-    .filter((transaction) => !["Voided", "Cancelled"].includes(transaction.payment_status))
+    .filter((transaction) => !["Voided", "Cancelled", "Pending"].includes(transaction.payment_status))
     .map((transaction) => transaction.id);
   const alreadyBilled = activePriorTransactionIds.length > 0;
 

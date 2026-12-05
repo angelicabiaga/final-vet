@@ -1274,20 +1274,26 @@ export function NewTransaction({ profile }) {
       if (invoiceKind === "Consultation" && billing.queueEntryId) {
         const visitBills = await getTransactionsForQueueEntry(billing.queueEntryId);
         const activeBills = visitBills.filter((bill) => !["Voided", "Cancelled"].includes(bill.payment_status));
-        const pendingBill = activeBills.find((bill) => bill.payment_status === "Pending");
-        if (pendingBill) {
-          if (pendingBill.paymongo_checkout_url) {
-            const qrDataUrl = await QRCode.toDataURL(pendingBill.paymongo_checkout_url, { width: 320, margin: 1 });
-            gcashPendingTransactionRef.current = pendingBill;
-            setGcashModal({ transactionId: pendingBill.id, qrDataUrl, secondsLeft: GCASH_EXPIRY_SECONDS, status: "waiting", amount: Number(pendingBill.split_payment_details?.GCash ?? pendingBill.total_amount ?? 0), orNumber: pendingBill.or_number });
-            setError(`This visit already has a GCash bill waiting for payment (${pendingBill.or_number}). Showing that bill instead of creating a new one.`);
-            return;
-          }
-          setError(`This visit already has a bill waiting for payment (${pendingBill.or_number}). Finish or cancel it in Payment Transaction History first.`);
+        const pendingBills = activeBills.filter((bill) => bill.payment_status === "Pending");
+        const payablePending = pendingBills.find((bill) => bill.paymongo_checkout_url);
+        if (payablePending) {
+          // A real GCash QR for this visit is still open -- show that one
+          // instead of charging the owner twice. Closing it cancels it.
+          const qrDataUrl = await QRCode.toDataURL(payablePending.paymongo_checkout_url, { width: 320, margin: 1 });
+          gcashPendingTransactionRef.current = payablePending;
+          setGcashModal({ transactionId: payablePending.id, qrDataUrl, secondsLeft: GCASH_EXPIRY_SECONDS, status: "waiting", amount: Number(payablePending.split_payment_details?.GCash ?? payablePending.total_amount ?? 0), orNumber: payablePending.or_number });
+          setError(`A GCash payment for this visit is already waiting (${payablePending.or_number}). Showing it again — close it to cancel and choose another payment method.`);
           return;
         }
-        if (!billing.alreadyBilled && activeBills.length) {
-          const existing = activeBills[activeBills.length - 1];
+        // A Pending bill with no GCash link was a failed attempt: it can never
+        // be paid, so cancel it and carry on with this checkout.
+        for (const bill of pendingBills) {
+          // eslint-disable-next-line no-await-in-loop
+          await reverseTransaction({ transactionId: bill.id, reason: "GCash payment link was never created (failed attempt)." }, profile);
+        }
+        const settledBills = activeBills.filter((bill) => bill.payment_status !== "Pending");
+        if (!billing.alreadyBilled && settledBills.length) {
+          const existing = settledBills[settledBills.length - 1];
           setError(`This visit was already billed (${existing.or_number}, ${existing.payment_status}). No new bill was created.`);
           return;
         }
@@ -1317,7 +1323,15 @@ export function NewTransaction({ profile }) {
         // PayMongo -- the Cash portion was already collected up front by
         // staff, exactly as it is today.
         const gcashChargeAmount = isGcash ? totalAmount : splitGcashAmount;
-        const { checkoutUrl } = await initiateGcashPayment(transactionId, gcashChargeAmount);
+        let checkoutUrl;
+        try {
+          ({ checkoutUrl } = await initiateGcashPayment(transactionId, gcashChargeAmount));
+        } catch (gcashError) {
+          // The bill was created but no GCash link was made -- cancel it now
+          // so it can't block or zero out the next attempt for this visit.
+          await reverseTransaction({ transactionId, reason: "GCash payment could not be started." }, profile).catch(() => {});
+          throw gcashError;
+        }
         const qrDataUrl = await QRCode.toDataURL(checkoutUrl, { width: 320, margin: 1 });
         gcashPendingTransactionRef.current = savedTransaction;
         setGcashModal({ transactionId, qrDataUrl, secondsLeft: GCASH_EXPIRY_SECONDS, status: "waiting", amount: gcashChargeAmount, orNumber: savedTransaction.or_number });

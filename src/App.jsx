@@ -44,6 +44,7 @@ const VeterinarianInventory = lazy(() => import("./pages/veterinarian/InventoryM
 const StaffTransactions = lazy(() => import("./pages/staff/TransactionManagement"));
 const StaffNewTransaction = lazy(() => import("./pages/staff/TransactionManagement").then((m) => ({ default: m.NewTransaction })));
 const StaffGcashReturn = lazy(() => import("./pages/staff/GcashReturn"));
+const GcashPaymentResult = lazy(() => import("./pages/public/GcashPaymentResult"));
 const StaffQueue = lazy(() => import("./pages/staff/QueueManagement"));
 const VeterinarianQueue = lazy(() => import("./pages/veterinarian/VeterinarianQueue"));
 const OwnerQueue = lazy(() => import("./pages/petOwner/MyQueue"));
@@ -95,6 +96,7 @@ export default function App() {
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/unauthorized" element={<Unauthorized />} />
         <Route path="/queue-display" element={<QueueDisplay />} />
+        <Route path="/gcash-return" element={<GcashPaymentResult />} />
         <Route path="/admin/dashboard" element={guarded(["admin"], <AdminDashboard profile={profile} />)} />
         <Route path="/staff/dashboard" element={guarded(["staff"], <StaffDashboard profile={profile} />)} />
         <Route path="/veterinarian/dashboard" element={guarded(["veterinarian"], <VeterinarianDashboard profile={profile} />)} />

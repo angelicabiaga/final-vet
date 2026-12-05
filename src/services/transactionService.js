@@ -180,9 +180,24 @@ export async function checkoutTransaction(values, profile) {
   return data;
 }
 
+// Where PayMongo sends the customer's phone after GCash. That phone usually
+// isn't the staff computer, so:
+//  - it goes to the PUBLIC /gcash-return page (no login needed), and
+//  - "localhost" is swapped for the real site, since on a phone "localhost"
+//    means the phone itself ("refused to connect"). Set
+//    REACT_APP_PUBLIC_SITE_URL to override the site used.
+const DEFAULT_PUBLIC_SITE_URL = "https://www.pawcruz.business";
+function gcashReturnBaseUrl() {
+  const origin = window.location.origin;
+  const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin);
+  if (!isLocal) return origin;
+  return (process.env.REACT_APP_PUBLIC_SITE_URL || DEFAULT_PUBLIC_SITE_URL).replace(/\/+$/, "");
+}
+
 export async function initiateGcashPayment(transactionId, amount) {
-  const successUrl = `${window.location.origin}/staff/transactions/gcash-return?tx=${transactionId}&result=success`;
-  const failedUrl = `${window.location.origin}/staff/transactions/gcash-return?tx=${transactionId}&result=failed`;
+  const base = gcashReturnBaseUrl();
+  const successUrl = `${base}/gcash-return?tx=${transactionId}&result=success`;
+  const failedUrl = `${base}/gcash-return?tx=${transactionId}&result=failed`;
   const { data, error } = await supabase.functions.invoke("create-gcash-source", {
     body: {
       transactionId,
@@ -193,8 +208,21 @@ export async function initiateGcashPayment(transactionId, amount) {
     },
   });
 
-  if (error) throw friendly(error, "Unable to start the GCash payment.");
-  if (data?.error) throw new Error(data.error);
+  if (error) {
+    // On a non-2xx reply supabase-js only says "Edge Function returned a
+    // non-2xx status code"; the function's real reason (missing PayMongo
+    // key, PayMongo's own error, ...) is in the response body.
+    let reason = "";
+    try {
+      const body = await error.context?.json?.();
+      reason = body?.error || "";
+    } catch {
+      // Body wasn't JSON -- fall back to the generic message below.
+    }
+    console.error("GCash payment could not be started.", error, reason);
+    throw new Error(reason ? `GCash could not be started: ${reason}` : "GCash could not be started. Please try again or use another payment method.");
+  }
+  if (data?.error) throw new Error(`GCash could not be started: ${data.error}`);
   return data;
 }
 
@@ -316,17 +344,25 @@ export async function reverseTransaction({ transactionId, reason }, profile) {
 // only cleans up ones older than the GCash QR's own expiry window, never a
 // payment that could still be legitimately in progress right now.
 const STALE_PENDING_MINUTES = 5;
+// A Pending bill that never got a GCash link (PayMongo failed, or the page
+// was closed mid-way) can never be paid. Give an in-progress one a minute to
+// get its link, then treat it as abandoned too.
+const NO_LINK_PENDING_SECONDS = 60;
 
 export async function voidStalePendingTransactions(queueEntryId, profile) {
   if (!queueEntryId) return;
-  const cutoff = new Date(Date.now() - STALE_PENDING_MINUTES * 60 * 1000).toISOString();
-  const { data: stale } = await supabase
+  const now = Date.now();
+  const { data: pending } = await supabase
     .from("transactions")
-    .select("id")
+    .select("id,created_at,paymongo_checkout_url")
     .eq("queue_entry_id", queueEntryId)
-    .eq("payment_status", "Pending")
-    .lt("created_at", cutoff);
-  if (!stale?.length) return;
+    .eq("payment_status", "Pending");
+  const stale = (pending || []).filter((row) => {
+    const ageMs = now - new Date(row.created_at).getTime();
+    return ageMs > STALE_PENDING_MINUTES * 60 * 1000
+      || (!row.paymongo_checkout_url && ageMs > NO_LINK_PENDING_SECONDS * 1000);
+  });
+  if (!stale.length) return;
   await Promise.all(stale.map((row) =>
     reverseTransaction({ transactionId: row.id, reason: "Abandoned GCash/Split payment attempt." }, profile).catch(() => {})
   ));
