@@ -826,13 +826,10 @@ export default function InventoryManagementModule({
       const outcome = await commitInventoryImport(rows, profile);
       setImportResults(outcome);
 
+      // The result message (shown once as a pop-up) comes from importResults
+      // below, so no second notice here.
       const { summary } = outcome;
       if (summary.new_items > 0 || summary.updated_items > 0) {
-        setNotice({
-          type: "success",
-          text: `${summary.new_items} new item(s) created, ${summary.updated_items} existing item(s) updated.`,
-        });
-
         await load();
       }
     } catch (error) {
@@ -2839,12 +2836,12 @@ export default function InventoryManagementModule({
                     }`}
                   >
                     <span>
-                      {importResults.summary.new_items} new item(s)
-                      created, {importResults.summary.updated_items}{" "}
-                      existing item(s) updated,{" "}
-                      {importResults.summary.skipped} duplicate row(s)
-                      skipped, {importResults.summary.invalid} invalid
-                      row(s) rejected.
+                      {[
+                        `${importResults.summary.new_items || 0} new item(s) created`,
+                        `${importResults.summary.updated_items || 0} existing item(s) updated`,
+                        importResults.summary.skipped > 0 && `${importResults.summary.skipped} duplicate row(s) skipped`,
+                        importResults.summary.invalid > 0 && `${importResults.summary.invalid} invalid row(s) rejected`,
+                      ].filter(Boolean).join(", ")}.
                     </span>
                   </div>
                 )}
