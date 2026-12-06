@@ -222,6 +222,81 @@ const DOSAGE_PRESETS = ["250mg", "500mg", "1000mg", "1 tablet", "1/2 tablet", "5
 const FREQUENCY_PRESETS = ["Daily", "Twice daily", "Three times daily", "Every 4 hours", "Every 6 hours", "Every 8 hours", "Every 12 hours", "As needed (PRN)"];
 const DURATION_PRESETS = ["3 days", "5 days", "7 days (1 week)", "10 days", "14 days (2 weeks)", "1 month"];
 
+// Inventory medicines carry their strength or volume in the product name
+// ("Cephalexin 500mg", "Meloxicam 1.5mg/ml", "BELDOX 60ml"), so the Dosage
+// on a prescription line is read from there instead of being typed. A
+// strength (mg, mcg, g, IU, %) wins over a volume when a name has both, so
+// "Amoxicillin 125mg/5ml 60ml" gives "125mg/5ml" rather than the bottle size.
+const MEDICATION_STRENGTH_PATTERN =
+  /(\d+(?:\.\d+)?)\s*(mcg|µg|mg|g|iu|%)(?:\s*\/\s*(\d+(?:\.\d+)?)?\s*(ml|cc|l|tab|tablet|kg))?(?![a-z])/i;
+const MEDICATION_VOLUME_PATTERN = /(\d+(?:\.\d+)?)\s*(ml|cc)(?![a-z])/i;
+
+function extractMedicationStrength(name) {
+  const text = String(name || "");
+  const strength = text.match(MEDICATION_STRENGTH_PATTERN);
+  if (strength) {
+    const [, amount, unit, perAmount, perUnit] = strength;
+    const unitKey = unit.toLowerCase();
+    const unitLabel = unitKey === "iu" ? "IU" : unitKey === "µg" ? "mcg" : unitKey;
+    const per = perUnit ? `/${perAmount || ""}${perUnit.toLowerCase()}` : "";
+    return `${amount}${unitLabel}${per}`;
+  }
+  const volume = text.match(MEDICATION_VOLUME_PATTERN);
+  if (volume) return `${volume[1]}${volume[2].toLowerCase()}`;
+  return "";
+}
+
+// Weight/temperature keep their number-box up/down arrows, but these keys
+// are blocked: browsers otherwise let "-", "+" and "e"/"E" (scientific
+// notation) into a number box, which is how "-0.1" and "e" got in.
+function blockNonNumericKeys(event) {
+  if (["-", "+", "e", "E"].includes(event.key)) event.preventDefault();
+}
+
+// Weight/temperature values only ever hold a positive decimal: digits and a
+// single ".", capped in length. This also catches what key blocking can't,
+// such as a pasted "-5".
+function sanitizeDecimalInput(value, maxIntegerDigits, maxDecimals) {
+  const cleaned = String(value ?? "").replace(/[^\d.]/g, "");
+  const dot = cleaned.indexOf(".");
+  if (dot === -1) return cleaned.slice(0, maxIntegerDigits);
+  const whole = cleaned.slice(0, dot).slice(0, maxIntegerDigits);
+  const fraction = cleaned.slice(dot + 1).replace(/\./g, "").slice(0, maxDecimals);
+  return `${whole}.${fraction}`;
+}
+
+// Quantity box for a billed item. It keeps its own text while typing so the
+// vet can erase the "1" and type "42" (a controlled number input that
+// snaps back to 1 on every keystroke turns that into "142"). The form only
+// receives whole numbers of 1 or more; leaving the box empty or at 0 puts
+// back the last valid quantity when focus leaves it.
+function QuantityInput({ value, onCommit, ...inputProps }) {
+  const [draft, setDraft] = useState(String(value ?? 1));
+
+  useEffect(() => {
+    setDraft(String(value ?? 1));
+  }, [value]);
+
+  return (
+    <input
+      {...inputProps}
+      type="text"
+      inputMode="numeric"
+      value={draft}
+      onChange={(event) => {
+        const digits = event.target.value.replace(/\D/g, "").slice(0, 4);
+        setDraft(digits);
+        const next = parseInt(digits, 10);
+        if (next >= 1) onCommit(next);
+      }}
+      onBlur={() => {
+        const next = parseInt(draft, 10);
+        if (!(next >= 1)) setDraft(String(value ?? 1));
+      }}
+    />
+  );
+}
+
 const VACCINE_KEYS = [
   ["distemper", "Distemper"],
   ["parainfluenza", "Parainfluenza"],
@@ -1202,7 +1277,18 @@ export default function MedicalRecordsModule({
   function updateMedicationLine(index, patch) {
     setForm((current) => {
       const rows = [...(current.templateData?.medications || [])];
-      rows[index] = { ...rows[index], ...patch };
+      const previous = rows[index] || {};
+      const next = { ...previous, ...patch };
+      // Changing the medication re-reads its strength into Dosage. If the
+      // new name has no strength, drop a dosage that only came from the old
+      // name so it doesn't linger under the wrong medicine.
+      if ("medication" in patch) {
+        const strength = extractMedicationStrength(patch.medication);
+        const previousStrength = extractMedicationStrength(previous.medication);
+        if (strength) next.dosage = strength;
+        else if (previousStrength && previous.dosage === previousStrength) next.dosage = "";
+      }
+      rows[index] = next;
       return {
         ...current,
         ...summarizeMedicationRows(rows),
@@ -2389,7 +2475,11 @@ export default function MedicalRecordsModule({
 
                   <input
                     type="number"
+                    min="0"
                     step="0.01"
+                    inputMode="decimal"
+                    placeholder="e.g. 12.5"
+                    onKeyDown={blockNonNumericKeys}
                     className={healthInvalid("weight")}
                     value={
                       form.weight
@@ -2397,9 +2487,7 @@ export default function MedicalRecordsModule({
                     onChange={(e) =>
                       setForm({
                         ...form,
-                        weight:
-                          e.target
-                            .value,
+                        weight: sanitizeDecimalInput(e.target.value, 3, 2),
                       })
                     }
                   />
@@ -2411,7 +2499,11 @@ export default function MedicalRecordsModule({
 
                   <input
                     type="number"
+                    min="0"
                     step="0.1"
+                    inputMode="decimal"
+                    placeholder="e.g. 38.5"
+                    onKeyDown={blockNonNumericKeys}
                     className={healthInvalid("temperature")}
                     value={
                       form.temperature
@@ -2419,9 +2511,7 @@ export default function MedicalRecordsModule({
                     onChange={(e) =>
                       setForm({
                         ...form,
-                        temperature:
-                          e.target
-                            .value,
+                        temperature: sanitizeDecimalInput(e.target.value, 2, 1),
                       })
                     }
                   />
@@ -2555,12 +2645,22 @@ export default function MedicalRecordsModule({
 
                         <label className="med-line-field">
                           <span>Dosage</span>
-                          <input
-                            list="dosage-presets"
-                            placeholder="e.g. 500mg"
-                            value={row.dosage}
-                            onChange={(e) => updateMedicationLine(index, { dosage: e.target.value })}
-                          />
+                          {extractMedicationStrength(row.medication) ? (
+                            <input
+                              className="med-line-locked"
+                              readOnly
+                              tabIndex={-1}
+                              value={row.dosage}
+                              title="Set by the medicine's strength. Change the medication to change it."
+                            />
+                          ) : (
+                            <input
+                              list="dosage-presets"
+                              placeholder="e.g. 500mg"
+                              value={row.dosage}
+                              onChange={(e) => updateMedicationLine(index, { dosage: e.target.value })}
+                            />
+                          )}
                         </label>
 
                         <label className="med-line-field">
@@ -2880,13 +2980,14 @@ export default function MedicalRecordsModule({
                         <span>Weight<span className="required-mark"> *</span></span>
                         <input
                           className={healthInvalid(`vaccination.${index}.weight`)}
+                          inputMode="decimal"
                           value={row.weight}
                           placeholder="kg"
                           onChange={(e) =>
                             updateListItem(
                               "vaccinationRecords",
                               index,
-                              { weight: e.target.value }
+                              { weight: sanitizeDecimalInput(e.target.value, 3, 2) }
                             )
                           }
                         />
@@ -3286,13 +3387,10 @@ export default function MedicalRecordsModule({
                             {!entry.isNA && (canEdit ? (
                               <label className="chosen-item-qty">
                                 <span>Qty</span>
-                                <input
-                                  type="number"
-                                  min="1"
-                                  step="1"
+                                <QuantityInput
                                   value={entry.quantity ?? 1}
                                   onClick={(event) => event.stopPropagation()}
-                                  onChange={(event) => updateInventoryItemQuantity(entry.id, event.target.value)}
+                                  onCommit={(quantity) => updateInventoryItemQuantity(entry.id, quantity)}
                                   aria-label={`Quantity for ${entry.item_name}`}
                                 />
                               </label>
@@ -4452,6 +4550,13 @@ export default function MedicalRecordsModule({
           font: inherit;
           font-size: 14px;
           box-sizing: border-box;
+        }
+
+        .mr-panel .med-line-grid input.med-line-locked {
+          background: #f1f6f8;
+          color: #3d5560;
+          font-weight: 600;
+          cursor: not-allowed;
         }
 
         /* No display/gap rule needed here -- ".mr-panel .fields label"
