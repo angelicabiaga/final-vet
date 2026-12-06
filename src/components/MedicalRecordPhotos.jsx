@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Camera, Columns2, ImageOff, Loader2, Trash2, X } from "lucide-react";
+import { Camera, Columns2, ImageOff, ImagePlus, Loader2, Trash2, X } from "lucide-react";
 import {
   MAX_PHOTOS_PER_RECORD,
   getRecordPhotoUrls,
@@ -43,9 +43,23 @@ export function RecordPhotoEditor({ photos, onChange, petId, profile, disabled, 
   const inputRef = useRef(null);
   const slotsLeft = MAX_PHOTOS_PER_RECORD - list.length;
 
-  async function addFiles(event) {
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const captureRef = useRef(null);
+
+  function addFiles(event) {
     const files = Array.from(event.target.files || []);
     event.target.value = "";
+    uploadFiles(files);
+  }
+
+  // Use the live camera when the browser allows it (laptop webcam, phone,
+  // tablet). Otherwise fall back to the phone's built-in camera picker.
+  function openCamera() {
+    if (navigator.mediaDevices?.getUserMedia) setCameraOpen(true);
+    else captureRef.current?.click();
+  }
+
+  async function uploadFiles(files) {
     if (!files.length) return;
     setError("");
     if (files.length > slotsLeft) {
@@ -108,16 +122,129 @@ export function RecordPhotoEditor({ photos, onChange, petId, profile, disabled, 
       )}
 
       <div className="mrph-actions">
+        <button type="button" className="mrph-add-btn" disabled={disabled || uploading || slotsLeft <= 0 || !petId} onClick={openCamera}>
+          <Camera size={16} /> Take Photo
+        </button>
         <button type="button" className="mrph-add-btn" disabled={disabled || uploading || slotsLeft <= 0 || !petId} onClick={() => inputRef.current?.click()}>
-          {uploading ? <Loader2 size={16} className="mrph-spin" /> : <Camera size={16} />}
-          {uploading ? "Uploading…" : slotsLeft <= 0 ? "Photo limit reached" : "Add Photos"}
+          {uploading ? <Loader2 size={16} className="mrph-spin" /> : <ImagePlus size={16} />}
+          {uploading ? "Uploading…" : slotsLeft <= 0 ? "Photo limit reached" : "Upload Photos"}
         </button>
         <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={addFiles} />
+        <input ref={captureRef} type="file" accept="image/*" capture="environment" hidden onChange={addFiles} />
         {list.length === 0 && !uploading && <span className="mrph-empty">No photos added.</span>}
       </div>
       {error && <small className="mr-field-error">{error}</small>}
       {list.length > 0 && <small className="mrph-save-note">Photos are saved with this record when you save or complete it.</small>}
+      {cameraOpen && (
+        <CameraCaptureModal
+          onClose={() => setCameraOpen(false)}
+          onCapture={(file) => { setCameraOpen(false); uploadFiles([file]); }}
+          onUnavailable={() => { setCameraOpen(false); captureRef.current?.click(); }}
+        />
+      )}
       <MedicalRecordPhotoStyles />
+    </div>
+  );
+}
+
+/** Live camera preview with a capture button (webcam or device camera). */
+function CameraCaptureModal({ onClose, onCapture, onUnavailable }) {
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
+  const [facing, setFacing] = useState("environment");
+  const [canSwitch, setCanSwitch] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setReady(false);
+    (async () => {
+      try {
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: facing }, width: { ideal: 1600 }, height: { ideal: 1200 } },
+            audio: false,
+          });
+        } catch (firstError) {
+          // Some webcams reject the size/facing hints -- try the plain camera.
+          if (firstError?.name === "NotAllowedError" || firstError?.name === "SecurityError") throw firstError;
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+        if (cancelled) { stream.getTracks().forEach((track) => track.stop()); return; }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play().catch(() => {});
+        }
+        setReady(true);
+        const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+        if (!cancelled) setCanSwitch(devices.filter((device) => device.kind === "videoinput").length > 1);
+      } catch (cameraError) {
+        if (cancelled) return;
+        const name = cameraError?.name || "";
+        if (name === "NotFoundError" || name === "OverconstrainedError") {
+          onUnavailable();
+        } else if (name === "NotAllowedError" || name === "SecurityError") {
+          setError("Camera access is blocked. Click the camera/lock icon in the browser address bar, choose Allow, then try again. Also check Windows Settings > Privacy & security > Camera.");
+        } else if (name === "NotReadableError" || name === "AbortError") {
+          setError("The camera is being used by another app (Zoom, Messenger, Camera app, another browser tab). Close it, then try again.");
+        } else {
+          setError(`The camera could not be opened (${name || cameraError?.message || "unknown"}). Use Upload Photos instead.`);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [facing]);
+
+  function capture() {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob((blob) => {
+      if (!blob) { setError("The photo could not be taken. Please try again."); return; }
+      onCapture(new File([blob], `camera-${Date.now()}.jpg`, { type: "image/jpeg" }));
+    }, "image/jpeg", 0.9);
+  }
+
+  return (
+    <div className="mrph-overlay" role="dialog" aria-modal="true" onClick={onClose}>
+      <div className="mrph-modal mrph-camera" onClick={(event) => event.stopPropagation()}>
+        <div className="mrph-modal-head">
+          <h3><Camera size={18} /> Take Photo</h3>
+          <button type="button" className="mrph-close" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        </div>
+        {error ? (
+          <p className="mrph-camera-error">{error}</p>
+        ) : (
+          <div className="mrph-camera-view">
+            <video ref={videoRef} playsInline muted />
+            {!ready && <div className="mrph-img-loading"><Loader2 size={26} className="mrph-spin" /></div>}
+          </div>
+        )}
+        <div className="mrph-camera-actions">
+          {canSwitch && !error && (
+            <button type="button" className="mrph-compare-btn" onClick={() => setFacing((current) => (current === "environment" ? "user" : "environment"))}>
+              Switch camera
+            </button>
+          )}
+          <button type="button" className="mrph-compare-btn" onClick={onClose}>Cancel</button>
+          {!error && (
+            <button type="button" className="mrph-shutter" disabled={!ready} onClick={capture}>
+              <Camera size={17} /> Capture
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -274,6 +401,14 @@ function MedicalRecordPhotoStyles() {
       .mrph-strip-item>img,.mrph-strip-item>.mrph-img-loading{height:58px;border-radius:7px;overflow:hidden}
       .mrph-strip-item.active{border-color:#2c7fb8;background:#e6f4fb}
       .mrph-strip-item span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .mrph-camera{width:min(720px,100%)}
+      .mrph-camera-view{position:relative;aspect-ratio:4/3;border-radius:12px;overflow:hidden;background:#0f2633}
+      .mrph-camera-view video{width:100%;height:100%;object-fit:contain;display:block}
+      .mrph-camera-view .mrph-img-loading{position:absolute;inset:0;color:#cfe4ed}
+      .mrph-camera-error{margin:0;padding:14px;border-radius:12px;background:#fff6f5;color:#b33d35;font-weight:600;font-size:14px}
+      .mrph-camera-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
+      .mrph-shutter{display:inline-flex;align-items:center;gap:7px;border:0;background:#2c7fb8;color:#fff;border-radius:10px;padding:10px 18px;font-weight:700;cursor:pointer}
+      .mrph-shutter:disabled{opacity:.6;cursor:not-allowed}
       @media(max-width:760px){.mrph-panes{grid-template-columns:1fr}}
     `}</style>
   );
