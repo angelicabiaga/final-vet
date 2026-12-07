@@ -396,7 +396,6 @@ export default function ReportsAnalytics({ profile }) {
           ["Net sales", money(sales.netSales), "After recorded item refunds"],
           ["Transactions", count(sales.totalTransactions), "Paid POS sales"],
           ["Average transaction", money(sales.averageTransactionValue), "Net sales per paid sale"],
-          ["Discounts given", money(sales.discounts), "Recorded POS discounts"],
           ["Refunds", money(sales.refunds), "Full and item refunds"],
           ["Voids / cancelled", count(sales.voidedTransactions), "Excluded from sales"],
           ["Product sales", money(sales.productSales), "Inventory-linked items"],
@@ -515,8 +514,8 @@ export default function ReportsAnalytics({ profile }) {
             <tbody>
               <tr><th>Gross Sales</th><td>{money(sales.grossSales)}</td><th>Net Sales</th><td>{money(sales.netSales)}</td></tr>
               <tr><th>Transactions</th><td>{count(sales.totalTransactions)}</td><th>Average Transaction</th><td>{money(sales.averageTransactionValue)}</td></tr>
-              <tr><th>Discounts Given</th><td>{money(sales.discounts)}</td><th>Refunds</th><td>{money(sales.refunds)}</td></tr>
-              <tr><th>Voided / Cancelled</th><td>{count(sales.voidedTransactions)}</td><th>Product vs. Service Sales</th><td>{money(sales.productSales)} / {money(sales.serviceSales)}</td></tr>
+              <tr><th>Refunds</th><td>{money(sales.refunds)}</td><th>Voided / Cancelled</th><td>{count(sales.voidedTransactions)}</td></tr>
+              <tr><th>Product Sales</th><td>{money(sales.productSales)}</td><th>Service Sales</th><td>{money(sales.serviceSales)}</td></tr>
             </tbody>
           </table>
 
