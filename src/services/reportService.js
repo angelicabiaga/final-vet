@@ -1,5 +1,6 @@
 import { supabase } from "../config/supabaseClient";
 import { formatTime12h } from "../utils/timeFormat";
+import { computeLiveItemStatus } from "./inventoryService";
 
 async function safe(table, select = "*") {
   const { data, error } = await supabase.from(table).select(select);
@@ -240,7 +241,7 @@ function buildInventoryReport(inventory, movements) {
 }
 
 export async function loadReports(filters = {}) {
-  const [appointments, queues, inventory, inventoryMovements, transactions, transactionItems, users] = await Promise.all([
+  const [appointments, queues, storedInventory, inventoryMovements, transactions, transactionItems, users] = await Promise.all([
     safe("appointments", "id,pet_id,owner_id,veterinarian_id,appointment_date,start_time,status,appointment_source,visit_reason,created_at"),
     safe("queue_entries", "id,queue_date,pet_id,owner_id,veterinarian_id,source,status,arrived_at,called_at,consultation_started_at,consultation_ended_at,created_at"),
     safe("inventory_items", "id,item_name,category,quantity,unit,reorder_level,expiry_date,status,is_archived,updated_at"),
@@ -249,6 +250,14 @@ export async function loadReports(filters = {}) {
     safe("transaction_items", "id,transaction_id,item_type,item_name,quantity,unit_price,line_total"),
     safe("profiles", "id,full_name,username,role"),
   ]);
+
+  // Work out each item's status from its current quantity/expiry (same as
+  // the Inventory page) instead of trusting the saved status column, which
+  // can be out of date. Keeps Reports and Inventory counts the same.
+  const inventory = storedInventory.map((item) => ({
+    ...item,
+    status: computeLiveItemStatus(item.quantity, item.reorder_level, item.expiry_date),
+  }));
 
   const from = filters.from ? new Date(`${filters.from}T00:00:00`) : null;
   const to = filters.to ? new Date(`${filters.to}T23:59:59.999`) : null;

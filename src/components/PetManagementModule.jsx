@@ -64,6 +64,7 @@ import PrintPreviewModal from "./PrintPreviewModal";
 import usePrintPreview from "../hooks/usePrintPreview";
 import { pushToast } from "./GlobalToastCenter";
 import { pageItems, PAGE_GAP_STYLE } from "../utils/pagination";
+import { blockNonNumericKeys, sanitizeDecimalInput } from "../utils/numberInput";
 
 function money(value) {
   return Number(value || 0).toLocaleString("en-PH", { style: "currency", currency: "PHP" });
@@ -1653,12 +1654,14 @@ export default function PetManagementModule({
                       type="number"
                       min="0"
                       step="0.01"
+                      inputMode="decimal"
                       value={form.weight}
                       placeholder="0.00"
+                      onKeyDown={blockNonNumericKeys}
                       onChange={(event) =>
                         updateForm(
                           "weight",
-                          event.target.value
+                          sanitizeDecimalInput(event.target.value, 3, 2)
                         )
                       }
                     />

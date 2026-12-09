@@ -15,6 +15,7 @@ import { focusFirstInvalidField, invalidClass } from "../utils/formValidation";
 import { formatPetAge } from "../utils/timeFormat";
 import { SPECIES_GROUPS, SEX_OPTIONS, BREEDS_BY_SPECIES, COLORS_BY_SPECIES } from "../constants/petOptions";
 import { pushToast } from "./GlobalToastCenter";
+import { blockNonNumericKeys, sanitizeDecimalInput } from "../utils/numberInput";
 
 // Same field set as the Animal Patients "Register Pet" form (species/breed/
 // color each support a curated dropdown with an "Other" free-text
@@ -982,7 +983,7 @@ export default function AppointmentForm({ profile, mode = "owner", guestOwner = 
                     {SEX_OPTIONS.map(sex => <option key={sex}>{sex}</option>)}
                   </select>
                 </label>
-                <label>Weight (kg)<span className="optional-mark"> (Optional)</span><input type="number" min="0" step="0.01" value={petModalForm.weight} onChange={event => setPetModalForm(value => ({ ...value, weight: event.target.value }))} placeholder="0.00" /></label>
+                <label>Weight (kg)<span className="optional-mark"> (Optional)</span><input type="number" min="0" step="0.01" inputMode="decimal" value={petModalForm.weight} onKeyDown={blockNonNumericKeys} onChange={event => { const weight = sanitizeDecimalInput(event.target.value, 3, 2); setPetModalForm(value => ({ ...value, weight })); }} placeholder="0.00" /></label>
               </div>
 
               <div className="two-cols">
