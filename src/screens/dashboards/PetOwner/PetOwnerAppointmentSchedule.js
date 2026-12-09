@@ -115,7 +115,7 @@ const PetOwnerAppointmentSchedule = ({ navigation, route }) => {
     : null;
   const initialSelectedPet =
     initialPets.find((pet) => pet.id === preselectedPetId) || existingAppointment?.pet || null;
-  const profileImageUri = loggedInUser?.profileImageUri || loggedInUser?.avatar || '';
+  const profileImageUri = loggedInUser?.avatar_url || loggedInUser?.profileImageUri || loggedInUser?.avatar || '';
   const headerDisplayName =
     loggedInUser?.username ||
     loggedInUser?.name ||

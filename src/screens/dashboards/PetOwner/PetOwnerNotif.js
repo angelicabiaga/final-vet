@@ -38,7 +38,7 @@ const PetOwnerNotif = ({ navigation, route }) => {
   const lowerHeaderAnimation = useRef(new Animated.Value(1)).current;
 
   const profileId = user?.id || null;
-  const profileImageUri = user?.profileImageUri || user?.avatar || '';
+  const profileImageUri = user?.avatar_url || user?.profileImageUri || user?.avatar || '';
   const headerDisplayName = user?.username || user?.name || user?.fullName || 'Pet Owner';
 
   const headerMenuItems = [

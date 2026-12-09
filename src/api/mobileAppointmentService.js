@@ -1,5 +1,6 @@
 import { supabase } from '../config/supabaseClient';
 import { formatTime12h } from '../utils/timeFormat';
+import { describeDbError } from '../utils/supabaseErrors';
 
 export const APPOINTMENT_STATUSES = ['Confirmed', 'Completed', 'Cancelled'];
 const ACTIVE_STATUSES = ['Confirmed'];
@@ -31,6 +32,28 @@ export async function getPetsByOwner(ownerId) {
     .order('pet_name');
   if (error) throw new Error('Unable to load your registered pets.');
   return data || [];
+}
+
+// Quick "first pet" registration from the booking screen, so a new owner
+// can book without leaving it. Same pets table and required fields as the
+// web app's savePet; the rest can be filled in later.
+export async function createOwnerPet(ownerId, values = {}) {
+  if (!ownerId) throw new Error('Unable to identify the logged-in pet owner. Please sign in again.');
+  const row = {
+    owner_id: ownerId,
+    pet_name: String(values.petName || '').trim(),
+    species: String(values.species || '').trim(),
+    breed: String(values.breed || '').trim() || null,
+    sex: values.sex || 'Unknown',
+  };
+  if (!row.pet_name || !row.species) throw new Error('Pet name and species are required.');
+  const { data, error } = await supabase
+    .from('pets')
+    .insert(row)
+    .select('id, pet_name, species, breed, owner_id')
+    .single();
+  if (error) throw new Error(describeDbError(error, 'Unable to save your pet. Please try again.', 'createOwnerPet'));
+  return data;
 }
 
 export async function getVeterinarians() {

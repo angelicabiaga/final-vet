@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActionSheetIOS,
+  ActivityIndicator,
   Animated,
   Easing,
   Image,
@@ -8,6 +9,7 @@ import {
   Platform,
   SafeAreaView,
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
@@ -20,8 +22,17 @@ import { styles } from '../../styles/PetOwnerProfileDesign';
 import CustomModal from '../../../components/CustomModal';
 import { scrollAndFocusFirstInvalidField } from '../../shared/formValidation';
 import { isValidPhMobile, INVALID_PH_MOBILE_MESSAGE, sanitizePhoneInput } from '../../../utils/validators';
+import { getProfilePhotoUrl, uploadProfilePhoto } from '../../../api/profileService';
 
 const DEFAULT_PROFILE_IMAGE = require('../../assets/Profile.png');
+const PROFILE_UPDATED_TOAST = {
+  title: 'Profile Updated',
+  text: 'Your profile changes were saved successfully.',
+};
+const PHOTO_UPDATED_TOAST = {
+  title: 'Photo Updated',
+  text: 'Your new profile photo was saved.',
+};
 
 const splitFullName = (value) => {
   const trimmedValue = (value || '').trim();
@@ -61,7 +72,8 @@ const buildProfileFromUser = (user) => {
     emergencyContact: user?.emergencyContact || '',
     address: user?.address || '',
     age: String(user?.age || ''),
-    profileImageUri: user?.profileImageUri || user?.avatar || '',
+    // avatar_url is the saved photo (shared with the web app).
+    profileImageUri: user?.avatar_url || user?.profileImageUri || user?.avatar || '',
   };
 };
 
@@ -70,7 +82,10 @@ const PetOwnerProfile = ({ navigation, route }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [showSaveConfirm, setShowSaveConfirm] = useState(false);
   const [showProfileToast, setShowProfileToast] = useState(false);
+  const [toastContent, setToastContent] = useState(PROFILE_UPDATED_TOAST);
   const [showPhotoOptions, setShowPhotoOptions] = useState(false);
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoError, setPhotoError] = useState('');
   const [showRequiredFieldsModal, setShowRequiredFieldsModal] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const scrollViewRef = useRef(null);
@@ -82,6 +97,8 @@ const PetOwnerProfile = ({ navigation, route }) => {
   const [profileData, setProfileData] = useState(buildProfileFromUser(loggedInUser));
 
   const [draftProfile, setDraftProfile] = useState(profileData);
+  const isEditingRef = useRef(false);
+  isEditingRef.current = isEditing;
   const currentUser = { ...(loggedInUser || {}), ...profileData };
   const profileImageUri = currentUser?.profileImageUri || currentUser?.avatar || '';
   const headerMenuAnimation = useRef(new Animated.Value(0)).current;
@@ -103,8 +120,29 @@ const PetOwnerProfile = ({ navigation, route }) => {
   useEffect(() => {
     const syncedProfile = buildProfileFromUser(loggedInUser);
     setProfileData(syncedProfile);
-    setDraftProfile(syncedProfile);
+    // A photo saved mid-edit must not wipe the unsaved form fields.
+    setDraftProfile((current) =>
+      isEditingRef.current
+        ? { ...current, profileImageUri: syncedProfile.profileImageUri }
+        : syncedProfile
+    );
   }, [loggedInUser]);
+
+  // Show the saved photo even if it was changed on the web since login.
+  const loggedInUserId = loggedInUser?.id;
+  useEffect(() => {
+    let active = true;
+    getProfilePhotoUrl(loggedInUserId)
+      .then((url) => {
+        if (!active || !url) return;
+        setProfileData((current) => ({ ...current, profileImageUri: url }));
+        setDraftProfile((current) => ({ ...current, profileImageUri: url }));
+      })
+      .catch((error) => console.warn(error.message));
+    return () => {
+      active = false;
+    };
+  }, [loggedInUserId]);
 
   useEffect(() => {
     if (!showProfileToast) {
@@ -144,6 +182,7 @@ const PetOwnerProfile = ({ navigation, route }) => {
     setProfileData(nextProfile);
     setShowSaveConfirm(false);
     setIsEditing(false);
+    setToastContent(PROFILE_UPDATED_TOAST);
     setShowProfileToast(true);
     navigation.setParams({
       user: { ...(loggedInUser || {}), ...nextProfile },
@@ -196,11 +235,31 @@ const PetOwnerProfile = ({ navigation, route }) => {
     setShowSaveConfirm(true);
   };
 
+  // Saved right away, like the web profile page: no need to tap Done.
+  const savePhoto = async (asset) => {
+    setPhotoUploading(true);
+    try {
+      const url = await uploadProfilePhoto(loggedInUser?.id, asset);
+      setProfileData((current) => ({ ...current, profileImageUri: url }));
+      setDraftProfile((current) => ({ ...current, profileImageUri: url }));
+      navigation.setParams({
+        user: { ...(loggedInUser || {}), ...profileData, avatar_url: url, profileImageUri: url },
+      });
+      setToastContent(PHOTO_UPDATED_TOAST);
+      setShowProfileToast(true);
+    } catch (error) {
+      setPhotoError(error.message || 'Unable to update your profile photo. Please try again.');
+    } finally {
+      setPhotoUploading(false);
+    }
+  };
+
   const pickPhotoFromAlbum = async () => {
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
 
       if (!permission.granted) {
+        setPhotoError('Allow photo library access in your phone settings to choose a profile photo.');
         return;
       }
 
@@ -214,7 +273,7 @@ const PetOwnerProfile = ({ navigation, route }) => {
         return;
       }
 
-      updateDraftField('profileImageUri', result.assets[0].uri);
+      savePhoto(result.assets[0]);
     } catch (error) {
       console.warn('Failed to open album picker for profile photo:', error);
     }
@@ -232,7 +291,7 @@ const PetOwnerProfile = ({ navigation, route }) => {
         return;
       }
 
-      updateDraftField('profileImageUri', result.assets[0].uri);
+      savePhoto(result.assets[0]);
     } catch (error) {
       console.warn('Failed to open file picker for profile photo:', error);
     }
@@ -243,6 +302,7 @@ const PetOwnerProfile = ({ navigation, route }) => {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
 
       if (!permission.granted) {
+        setPhotoError('Allow camera access in your phone settings to take a profile photo.');
         return;
       }
 
@@ -255,7 +315,7 @@ const PetOwnerProfile = ({ navigation, route }) => {
         return;
       }
 
-      updateDraftField('profileImageUri', result.assets[0].uri);
+      savePhoto(result.assets[0]);
     } catch (error) {
       console.warn('Failed to open camera for profile photo:', error);
     }
@@ -269,7 +329,7 @@ const PetOwnerProfile = ({ navigation, route }) => {
   };
 
   const openPhotoOptions = () => {
-    if (!isEditing) {
+    if (photoUploading) {
       return;
     }
 
@@ -465,10 +525,8 @@ const PetOwnerProfile = ({ navigation, route }) => {
           {showProfileToast ? (
             <View style={styles.notificationToast}>
               <View style={styles.notificationPointer} />
-              <Text style={styles.notificationToastTitle}>Profile Updated</Text>
-              <Text style={styles.notificationToastText}>
-                Your profile changes were saved successfully.
-              </Text>
+              <Text style={styles.notificationToastTitle}>{toastContent.title}</Text>
+              <Text style={styles.notificationToastText}>{toastContent.text}</Text>
             </View>
           ) : null}
 
@@ -607,8 +665,10 @@ const PetOwnerProfile = ({ navigation, route }) => {
                 <TouchableOpacity
                   style={styles.avatarWrap}
                   onPress={openPhotoOptions}
-                  activeOpacity={isEditing ? 0.9 : 1}
-                  disabled={!isEditing}
+                  activeOpacity={0.9}
+                  disabled={photoUploading}
+                  accessibilityRole="button"
+                  accessibilityLabel="Change profile photo"
                 >
                   {((isEditing ? draftProfile.profileImageUri : profileData.profileImageUri)) ? (
                     <Image
@@ -627,22 +687,32 @@ const PetOwnerProfile = ({ navigation, route }) => {
                         resizeMode="contain"
                       />
                     )}
+
+                  {photoUploading ? (
+                    <View style={photoStyles.uploadingOverlay}>
+                      <ActivityIndicator color="#ffffff" />
+                    </View>
+                  ) : null}
                 </TouchableOpacity>
 
-                {isEditing ? (
-                  <TouchableOpacity
-                    style={styles.avatarPlusButton}
-                    onPress={openPhotoOptions}
-                    activeOpacity={0.9}
-                  >
-                    <Text style={styles.avatarPlusText}>+</Text>
-                  </TouchableOpacity>
-                ) : null}
+                <TouchableOpacity
+                  style={styles.avatarPlusButton}
+                  onPress={openPhotoOptions}
+                  activeOpacity={0.9}
+                  disabled={photoUploading}
+                  accessibilityRole="button"
+                  accessibilityLabel="Change profile photo"
+                >
+                  <Text style={styles.avatarPlusText}>+</Text>
+                </TouchableOpacity>
               </View>
 
               <View style={styles.profileTopContent}>
                 <Text style={styles.profileName}>
                   {isEditing ? draftProfile.username : profileData.username}
+                </Text>
+                <Text style={photoStyles.photoHint}>
+                  {photoUploading ? 'Uploading photo…' : 'Tap your photo to change it'}
                 </Text>
               </View>
             </View>
@@ -867,6 +937,27 @@ const PetOwnerProfile = ({ navigation, route }) => {
         <Modal
           transparent
           animationType="fade"
+          visible={!!photoError}
+          onRequestClose={() => setPhotoError('')}
+        >
+          <View style={styles.modalOverlay}>
+            <View style={styles.modalCard}>
+              <Text style={styles.modalTitle}>Photo Not Updated</Text>
+              <Text style={styles.modalMessage}>{photoError}</Text>
+              <TouchableOpacity
+                style={styles.modalPrimaryButtonFull}
+                onPress={() => setPhotoError('')}
+                activeOpacity={0.9}
+              >
+                <Text style={styles.modalPrimaryText}>OK</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
+
+        <Modal
+          transparent
+          animationType="fade"
           visible={showPhotoOptions}
           onRequestClose={() => setShowPhotoOptions(false)}
         >
@@ -976,5 +1067,19 @@ const PetOwnerProfile = ({ navigation, route }) => {
     </LinearGradient>
   );
 };
+
+const photoStyles = StyleSheet.create({
+  uploadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(20, 73, 94, 0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  photoHint: {
+    marginTop: 4,
+    fontSize: 12,
+    color: '#5f7d90',
+  },
+});
 
 export default PetOwnerProfile;

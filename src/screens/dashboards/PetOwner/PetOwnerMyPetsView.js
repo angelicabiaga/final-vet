@@ -24,7 +24,7 @@ const DEFAULT_PROFILE_IMAGE = require('../../assets/Profile.png');
 const PetOwnerMyPetsView = ({ navigation, route }) => {
   const loggedInUser = route?.params?.user;
   const petId = route?.params?.petId;
-  const profileImageUri = loggedInUser?.profileImageUri || loggedInUser?.avatar || '';
+  const profileImageUri = loggedInUser?.avatar_url || loggedInUser?.profileImageUri || loggedInUser?.avatar || '';
   const headerDisplayName =
     loggedInUser?.username ||
     loggedInUser?.name ||

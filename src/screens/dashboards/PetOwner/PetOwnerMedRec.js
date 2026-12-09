@@ -19,7 +19,7 @@ const DEFAULT_PROFILE_IMAGE = require('../../assets/Profile.png');
 
 export default function PetOwnerMedRec({ navigation, route }) {
   const user = route?.params?.user;
-  const profileImageUri = user?.profileImageUri || user?.avatar || '';
+  const profileImageUri = user?.avatar_url || user?.profileImageUri || user?.avatar || '';
   const headerDisplayName = user?.username || user?.name || user?.fullName || user?.full_name || 'Pet Owner';
   const [records, setRecords] = useState([]);
   const [selectedPetId, setSelectedPetId] = useState('');

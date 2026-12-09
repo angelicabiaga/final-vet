@@ -28,7 +28,7 @@ const PetOwnerDashboard = ({ navigation, route }) => {
     loggedInUser?.name ||
     loggedInUser?.fullName ||
     'Pet Owner';
-  const profileImageUri = loggedInUser?.profileImageUri || loggedInUser?.avatar || '';
+  const profileImageUri = loggedInUser?.avatar_url || loggedInUser?.profileImageUri || loggedInUser?.avatar || '';
   const scrollViewRef = useRef(null);
   const [isHeaderMenuVisible, setIsHeaderMenuVisible] = useState(false);
   const headerMenuAnimation = useRef(new Animated.Value(0)).current;

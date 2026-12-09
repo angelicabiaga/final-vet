@@ -86,7 +86,7 @@ const PetOwnerMyPetsEdit = ({ navigation, route }) => {
   const returnToParams = route?.params?.returnToParams || {};
   const isCreatingPet = !petId;
   const initialPet = createPetDraftFromPet(petId ? getPetById(petId) : null);
-  const profileImageUri = loggedInUser?.profileImageUri || loggedInUser?.avatar || '';
+  const profileImageUri = loggedInUser?.avatar_url || loggedInUser?.profileImageUri || loggedInUser?.avatar || '';
   const headerDisplayName =
     loggedInUser?.username ||
     loggedInUser?.name ||

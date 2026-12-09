@@ -99,6 +99,9 @@ export default function AppointmentForm({ profile, mode = "owner", guestOwner = 
   // No vet has a created schedule on the chosen date (not released yet).
   const [dateUnscheduled, setDateUnscheduled] = useState(false);
   const [loading, setLoading] = useState(true);
+  // True once the owner's own pets have loaded without error, so a failed
+  // load never shows the "add your first pet" gate by mistake.
+  const [ownerPetsLoaded, setOwnerPetsLoaded] = useState(false);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState({ type: "", text: "" });
@@ -157,7 +160,10 @@ export default function AppointmentForm({ profile, mode = "owner", guestOwner = 
       try {
         setLoading(true);
         if (isStaff && !guestFlow && !lockOwnerSelection) setOwners(await getOwners());
-        else if (!isStaff && profile?.id) setPets(await getPetsByOwner(profile.id));
+        else if (!isStaff && profile?.id) {
+          setPets(await getPetsByOwner(profile.id));
+          setOwnerPetsLoaded(true);
+        }
       } catch (error) { setMessage({ type: "error", text: error.message }); }
       finally { setLoading(false); }
     }
@@ -419,9 +425,13 @@ export default function AppointmentForm({ profile, mode = "owner", guestOwner = 
         { ...petModalForm, species: finalSpecies, breed: finalBreed, color: finalColor },
         resolvedOwnerId
       );
+      const wasFirstOwnPet = !isStaff && pets.length === 0;
       setPets(current => [...current, newPet].sort((a, b) => a.pet_name.localeCompare(b.pet_name)));
       setForm(current => ({ ...current, petIds: [...current.petIds, newPet.id] }));
       setPetModalOpen(false);
+      if (wasFirstOwnPet) {
+        setMessage({ type: "success", text: `${newPet.pet_name} was added and selected. Now choose a date, time, and veterinarian.` });
+      }
     } catch (error) { setPetModalMessage(error.message); }
     finally { setPetModalSaving(false); petModalSavingRef.current = false; }
   }
@@ -667,9 +677,29 @@ export default function AppointmentForm({ profile, mode = "owner", guestOwner = 
   // one is actually attached -- pet owners already have their own pets to
   // pick from immediately, so this doesn't apply to their self-booking.
   const needsPetFirst = isStaff && !form.petIds.length;
+  // A pet owner with no pets yet (e.g. just registered) must add one before
+  // the booking form is shown at all.
+  const needsFirstOwnPet = !isStaff && ownerPetsLoaded && pets.length === 0;
 
   return (
     <div className="appointment-grid">
+      {needsFirstOwnPet ? (
+        <section className="appointment-card appt-first-pet" aria-labelledby="appt-first-pet-title">
+          <div className="appt-first-pet-icon" aria-hidden="true"><PawPrint size={30} /></div>
+          <h2 id="appt-first-pet-title">Add your pet first</h2>
+          <p>
+            You need at least one pet on your account before you can book an appointment.
+            Add your pet's details once, then pick a date, time, and veterinarian.
+          </p>
+          {message.text && <div className={`notice ${message.type}`}>{message.text}</div>}
+          <div className="appt-first-pet-actions">
+            <button type="button" className="book-button" onClick={openPetModal}>
+              <Plus size={16} /> Add Your First Pet
+            </button>
+            <Link className="appt-first-pet-link" to="/pet-owner/pets">Go to Animal Patients</Link>
+          </div>
+        </section>
+      ) : (<>
       <form className="appointment-card" onSubmit={submit} noValidate>
         <div className="form-title"><CalendarDays /> <div><h2>{isStaff ? (guestFlow ? "Create Pet Owner" : "Create Appointment") : "Book an Appointment"}</h2><p>General Consultation · 10-minute time slots</p></div></div>
         {message.text && <div className={`notice ${message.type}`}>{message.text}</div>}
@@ -869,6 +899,7 @@ export default function AppointmentForm({ profile, mode = "owner", guestOwner = 
         <div className="summary-type"><strong>Consultation Type</strong><span>General Consultation</span></div>
         <p className="help">Clinic booking hours: Monday–Sunday, 9:00 AM–7:00 PM. Slots are 10 minutes each; the last slot is 6:50 PM–7:00 PM. A time disappears as soon as it is booked for the selected veterinarian.</p>
       </aside>
+      </>)}
 
       {petModalOpen && (
         <div className="appt-modal-backdrop" onClick={() => setPetModalOpen(false)}>
@@ -1050,6 +1081,7 @@ function formatAppointmentDate(value) {
 }
 
 const styles = `
+.appt-first-pet{grid-column:1/-1;max-width:620px;margin:0 auto;text-align:center;display:grid;justify-items:center;gap:12px;padding:36px 28px}.appt-first-pet-icon{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;background:#eaf8fd;color:#267da3}.appt-first-pet h2{margin:0;color:#20313B}.appt-first-pet p{margin:0;color:#5f717a;line-height:1.55;max-width:480px}.appt-first-pet .notice{width:100%;text-align:left}.appt-first-pet-actions{display:grid;gap:10px;justify-items:center;width:100%;max-width:320px;margin-top:6px}.appt-first-pet-actions .book-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%}.appt-first-pet-link{color:#267da3;font-weight:700;font-size:14px}.appt-first-pet-link:hover{text-decoration:underline}
 .appointment-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,.75fr);gap:22px;align-items:start}.appointment-card{background:#fff;border-radius:20px;padding:24px;box-shadow:0 10px 30px rgba(55,126,158,.1)}.form-title{display:flex;gap:12px;align-items:center;margin-bottom:20px;color:#318fbe}.form-title h2{margin:0;color:#20313B}.form-title p{margin:3px 0;color:#6F7F88}.appointment-card label{display:grid;gap:7px;font-weight:700;margin-bottom:16px}.appointment-card label span{font-weight:400;color:#7c8c94}.appointment-card label .required-mark{display:inline;font-weight:700;color:#d14b4b;margin-left:2px}.appointment-card input,.appointment-card select,.appointment-card textarea{width:100%;border:1px solid #cfe4ed;border-radius:12px;padding:12px 13px;font:inherit;color:#20313B;background:#fbfeff}.appointment-card input:focus,.appointment-card select:focus,.appointment-card textarea:focus{outline:2px solid #a9dff0;border-color:#4DA8DA}.appointment-card input.field-invalid:focus,.appointment-card select.field-invalid:focus,.appointment-card textarea.field-invalid:focus{outline-color:#d9534f}.two-cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}.appt-checkbox-field{display:flex!important;flex-direction:row;align-items:center;gap:10px;padding:12px 14px;border:1px solid #cfe4ed;border-radius:12px;background:#f2fafd;color:#21697f;cursor:pointer}.appt-checkbox-field input[type="checkbox"]{width:17px;height:17px;flex-shrink:0;accent-color:#4DA8DA;cursor:pointer}.appt-checkbox-field input[type="checkbox"]:disabled{cursor:not-allowed}.book-button{width:100%;border:0;border-radius:13px;padding:14px;background:#4DA8DA;color:white;font-weight:800;font-size:15px;cursor:pointer}.book-button:disabled{opacity:.65;cursor:not-allowed}.notice{padding:12px 14px;border-radius:12px;margin-bottom:16px}.notice.success{background:#eaf8ef;color:#28774b}.notice.error{background:#fff0f0;color:#b34848}.summary{position:sticky;top:105px}.summary h3{margin-top:0}.summary-row{display:flex;gap:11px;padding:13px 0;border-bottom:1px solid #edf4f7}.summary-icon{width:36px;height:36px;background:#eaf8fd;color:#3998c5;border-radius:10px;display:grid;place-items:center;flex-shrink:0}.summary-icon svg{width:18px}.summary-row small,.summary-row strong{display:block}.summary-row small{color:#758891;margin-bottom:3px}.summary-row strong{word-break:break-word}.summary-type{margin-top:18px;padding:14px;background:#f2fafd;border-radius:12px;display:grid;gap:5px}.summary-type span{color:#318fbe}.help{font-size:12px;line-height:1.55;color:#6F7F88}
 .appt-owner-selected{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid #cfe4ed;border-radius:12px;padding:12px 13px;background:#fbfeff}.appt-owner-selected .appt-owner-cell{cursor:default}.appt-owner-selected strong{color:#20313B;font-size:14px}.appt-owner-selected span{color:#7c8c94;font-size:12px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .appt-clear{flex-shrink:0;display:inline-flex;align-items:center;gap:5px;border:1px solid #cfe4ed;background:#edf5f8;color:#5d7782;border-radius:8px;padding:7px 11px;font-weight:700;font-size:12.5px;cursor:pointer}

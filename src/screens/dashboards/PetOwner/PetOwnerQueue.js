@@ -12,7 +12,7 @@ export default function PetOwnerQueue({ navigation, route }) {
   const user = route?.params?.user;
   const ownerId = getOwnerId(user);
   const navBadgeCounts = usePetOwnerBadgeCounts(ownerId);
-  const profileImageUri = user?.profileImageUri || user?.avatar || '';
+  const profileImageUri = user?.avatar_url || user?.profileImageUri || user?.avatar || '';
   const headerDisplayName = user?.username || user?.name || user?.fullName || 'Pet Owner';
   const [entry, setEntry] = useState(null);
   const [loading, setLoading] = useState(true);

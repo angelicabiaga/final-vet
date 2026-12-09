@@ -9,6 +9,7 @@ import {
   Stethoscope,
 } from 'lucide-react';
 
+import { CLINIC_INFO } from '../../constants/clinicInfo';
 import pawLogo from '../../assets/reference/paw.png';
 import dogCatBackground from '../../assets/reference/dog_cat.jpg';
 
@@ -747,22 +748,22 @@ export default function LandingPage() {
 
               <span className='hours-eyebrow'>Clinic hours</span>
 
-              <h2 id='clinic-hours-title'>Monday–Sunday</h2>
+              <h2 id='clinic-hours-title'>{CLINIC_INFO.hours.days}</h2>
 
               <div className='hours-time'>
                 <Clock3 size={20} aria-hidden='true' />
-                <span>9:00 AM–7:00 PM</span>
+                <span>{CLINIC_INFO.hours.open}–{CLINIC_INFO.hours.close}</span>
               </div>
 
               <div className='hours-details'>
                 <div>
                   <CalendarDays size={21} aria-hidden='true' />
-                  <span>10-minute appointment intervals</span>
+                  <span>{CLINIC_INFO.appointmentInterval}</span>
                 </div>
 
                 <div>
                   <Stethoscope size={21} aria-hidden='true' />
-                  <span>Two veterinarian queue lanes</span>
+                  <span>{CLINIC_INFO.queueLanes}</span>
                 </div>
               </div>
             </section>
@@ -772,16 +773,17 @@ export default function LandingPage() {
         <footer className='contact-bar'>
           <div className='contact-item'>
             <MapPin size={21} aria-hidden='true' />
-            <span>
-              2189 Stall G, Felimarc Pet Center, A. Luna St, Pasay City
-            </span>
+            <span>{CLINIC_INFO.address}</span>
           </div>
 
           <div className='contact-item phone-numbers'>
             <Phone size={20} aria-hidden='true' />
-            <a href='tel:09338537649'>09338537649</a>
-            <span aria-hidden='true'>|</span>
-            <a href='tel:09328901662'>09328901662</a>
+            {CLINIC_INFO.phones.map((phone, index) => (
+              <React.Fragment key={phone}>
+                {index > 0 && <span aria-hidden='true'>|</span>}
+                <a href={`tel:${phone}`}>{phone}</a>
+              </React.Fragment>
+            ))}
           </div>
         </footer>
       </div>

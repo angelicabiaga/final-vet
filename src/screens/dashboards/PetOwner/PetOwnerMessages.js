@@ -41,7 +41,7 @@ const PetOwnerMessages = ({ navigation, route }) => {
   const loggedInUser = route?.params?.user;
   const ownerId = getOwnerId(loggedInUser);
   const navBadgeCounts = usePetOwnerBadgeCounts(ownerId);
-  const profileImageUri = loggedInUser?.profileImageUri || loggedInUser?.avatar || '';
+  const profileImageUri = loggedInUser?.avatar_url || loggedInUser?.profileImageUri || loggedInUser?.avatar || '';
   const displayName =
     loggedInUser?.fullName ||
     loggedInUser?.name ||

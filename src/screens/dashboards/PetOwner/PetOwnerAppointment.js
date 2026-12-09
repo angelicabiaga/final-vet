@@ -18,6 +18,7 @@ import {
   addTenMinutes,
   cancelAppointment,
   createAppointment,
+  createOwnerPet,
   formatTime,
   getAvailableSlots,
   getOwnerAppointments,
@@ -30,8 +31,26 @@ import { supabase } from '../../../config/supabaseClient';
 import { formatDateTime12h } from '../../../utils/timeFormat';
 import { scrollAndFocusFirstInvalidField } from '../../shared/formValidation';
 import { usePetOwnerBadgeCounts, badgeLabel } from '../../shared/usePetOwnerBadgeCounts';
+import { BREEDS_BY_SPECIES, SEX_OPTIONS, SPECIES_GROUPS } from '../../../constants/petOptions';
 
 const DATE_WINDOW_DAYS = 60;
+const SPECIES_OPTIONS = [...new Set(SPECIES_GROUPS.flatMap((group) => group.options))]
+  .map((value) => ({ value, label: value }));
+const SEX_DROPDOWN_OPTIONS = SEX_OPTIONS.map((value) => ({ value, label: value }));
+const EMPTY_FIRST_PET = { petName: '', species: '', customSpecies: '', breed: '', customBreed: '', sex: 'Unknown' };
+
+// Same rules as the web Add Pet form: a breed is required only when the
+// species has a curated breed list.
+function validateFirstPet(pet) {
+  const errors = {};
+  const breedOptions = BREEDS_BY_SPECIES[pet.species];
+  if (!pet.petName.trim()) errors.petName = 'Pet name is required.';
+  if (!pet.species) errors.species = "Please select your pet's species.";
+  else if (pet.species === 'Other' && !pet.customSpecies.trim()) errors.customSpecies = "Please enter your pet's species.";
+  if (breedOptions && !pet.breed) errors.breed = "Please select your pet's breed.";
+  else if (breedOptions && pet.breed === 'Other' && !pet.customBreed.trim()) errors.customBreed = "Please enter your pet's breed.";
+  return errors;
+}
 
 const getOwnerId = (user) => user?.id || user?.user_id || user?.profile_id || '';
 const pad = (value) => String(value).padStart(2, '0');
@@ -55,6 +74,12 @@ export default function PetOwnerAppointment({ navigation, route }) {
   const navBadgeCounts = usePetOwnerBadgeCounts(ownerId);
 
   const [pets, setPets] = useState([]);
+  // Only true after the owner's pets loaded without error, so a failed load
+  // never shows the "add your first pet" step by mistake.
+  const [petsLoaded, setPetsLoaded] = useState(false);
+  const [firstPet, setFirstPet] = useState(EMPTY_FIRST_PET);
+  const [firstPetErrors, setFirstPetErrors] = useState({});
+  const [savingFirstPet, setSavingFirstPet] = useState(false);
   const [vets, setVets] = useState([]);
   const [slots, setSlots] = useState([]);
   const [appointments, setAppointments] = useState([]);
@@ -127,6 +152,7 @@ export default function PetOwnerAppointment({ navigation, route }) {
         getOwnerAppointments(ownerId),
       ]);
       setPets(petRows);
+      setPetsLoaded(true);
       setVets(vetRows);
       setAppointments(appointmentRows);
     } catch (error) {
@@ -184,6 +210,44 @@ export default function PetOwnerAppointment({ navigation, route }) {
     loadSlots();
     return () => { active = false; };
   }, [form.veterinarianId, form.appointmentDate, editing?.id]);
+
+  // A new owner (no pets yet) must add one before the booking form appears.
+  const needsFirstPet = petsLoaded && !pets.length && !editing;
+  const firstPetBreedOptions = BREEDS_BY_SPECIES[firstPet.species] || null;
+
+  const updateFirstPet = (patch) => {
+    setFirstPet((current) => ({ ...current, ...patch }));
+    setFirstPetErrors((current) => {
+      const cleared = { ...current };
+      Object.keys(patch).forEach((key) => { delete cleared[key]; });
+      return cleared;
+    });
+  };
+
+  const saveFirstPet = async () => {
+    const errors = validateFirstPet(firstPet);
+    setFirstPetErrors(errors);
+    if (Object.keys(errors).length) return;
+    try {
+      setSavingFirstPet(true);
+      setMessage('');
+      const newPet = await createOwnerPet(ownerId, {
+        petName: firstPet.petName,
+        species: firstPet.species === 'Other' ? firstPet.customSpecies : firstPet.species,
+        breed: firstPet.breed === 'Other' ? firstPet.customBreed : firstPet.breed,
+        sex: firstPet.sex,
+      });
+      setPets([newPet]);
+      setForm((current) => ({ ...current, petId: newPet.id }));
+      setFirstPet(EMPTY_FIRST_PET);
+      setMessage(`${newPet.pet_name} was added successfully. Now choose a veterinarian, date, and time.`);
+      scrollViewRef.current?.scrollTo?.({ y: 0, animated: true });
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setSavingFirstPet(false);
+    }
+  };
 
   const resetForm = () => {
     setEditing(null);
@@ -373,9 +437,112 @@ export default function PetOwnerAppointment({ navigation, route }) {
           <LinearGradient colors={['#63B6C5', '#63B6C5', '#63B6C5']} style={styles.heroCard}>
             <Text style={styles.eyebrow}>GENERAL CONSULTATION</Text>
             <Text style={styles.title}>{editing ? 'Reschedule Appointment' : 'Book an Appointment'}</Text>
-            <Text style={styles.subtitle}>One form only. Choose your registered pet, veterinarian, date, and an available 10-minute slot.</Text>
+            <Text style={styles.subtitle}>
+              {needsFirstPet
+                ? 'Step 1 of 2: add your pet. Then choose a veterinarian, date, and an available 10-minute slot.'
+                : 'One form only. Choose your registered pet, veterinarian, date, and an available 10-minute slot.'}
+            </Text>
           </LinearGradient>
 
+          {needsFirstPet ? (
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Add your pet first</Text>
+            <Text style={styles.sectionCaption}>
+              You need at least one pet on your account before you can book an appointment. You can add more details about your pet later.
+            </Text>
+
+            <FieldLabel text="Pet Name" />
+            <TextInput
+              style={[styles.input, firstPetErrors.petName && styles.dropdownInvalid]}
+              value={firstPet.petName}
+              onChangeText={(value) => updateFirstPet({ petName: value })}
+              placeholder="Enter pet name"
+              maxLength={60}
+            />
+            {!!firstPetErrors.petName && <Text style={styles.fieldErrorText}>{firstPetErrors.petName}</Text>}
+
+            <FieldLabel text="Species" />
+            <Dropdown
+              style={[styles.dropdown, firstPetErrors.species && styles.dropdownInvalid]}
+              data={SPECIES_OPTIONS}
+              search
+              searchPlaceholder="Search species"
+              labelField="label" valueField="value" value={firstPet.species}
+              placeholder="Select species"
+              onChange={(item) => updateFirstPet({ species: item.value, customSpecies: '', breed: '', customBreed: '' })}
+            />
+            {!!firstPetErrors.species && <Text style={styles.fieldErrorText}>{firstPetErrors.species}</Text>}
+
+            {firstPet.species === 'Other' ? (
+              <>
+                <FieldLabel text="Specify Species" />
+                <TextInput
+                  style={[styles.input, firstPetErrors.customSpecies && styles.dropdownInvalid]}
+                  value={firstPet.customSpecies}
+                  onChangeText={(value) => updateFirstPet({ customSpecies: value })}
+                  placeholder="Enter species"
+                  maxLength={60}
+                />
+                {!!firstPetErrors.customSpecies && <Text style={styles.fieldErrorText}>{firstPetErrors.customSpecies}</Text>}
+              </>
+            ) : null}
+
+            {firstPetBreedOptions ? (
+              <>
+                <FieldLabel text="Breed" />
+                <Dropdown
+                  style={[styles.dropdown, firstPetErrors.breed && styles.dropdownInvalid]}
+                  data={[...firstPetBreedOptions, 'Other'].map((value) => ({ value, label: value }))}
+                  search
+                  searchPlaceholder="Search breed"
+                  labelField="label" valueField="value" value={firstPet.breed}
+                  placeholder="Select breed"
+                  onChange={(item) => updateFirstPet({ breed: item.value, customBreed: '' })}
+                />
+                {!!firstPetErrors.breed && <Text style={styles.fieldErrorText}>{firstPetErrors.breed}</Text>}
+                {firstPet.breed === 'Other' ? (
+                  <>
+                    <FieldLabel text="Specify Breed" />
+                    <TextInput
+                      style={[styles.input, firstPetErrors.customBreed && styles.dropdownInvalid]}
+                      value={firstPet.customBreed}
+                      onChangeText={(value) => updateFirstPet({ customBreed: value })}
+                      placeholder="Enter breed"
+                      maxLength={60}
+                    />
+                    {!!firstPetErrors.customBreed && <Text style={styles.fieldErrorText}>{firstPetErrors.customBreed}</Text>}
+                  </>
+                ) : null}
+              </>
+            ) : firstPet.species ? (
+              <>
+                <FieldLabel text="Breed" optional />
+                <TextInput
+                  style={styles.input}
+                  value={firstPet.breed}
+                  onChangeText={(value) => updateFirstPet({ breed: value })}
+                  placeholder="Enter breed"
+                  maxLength={60}
+                />
+              </>
+            ) : null}
+
+            <FieldLabel text="Sex" />
+            <Dropdown
+              style={styles.dropdown}
+              data={SEX_DROPDOWN_OPTIONS}
+              labelField="label" valueField="value" value={firstPet.sex}
+              placeholder="Select sex"
+              onChange={(item) => updateFirstPet({ sex: item.value })}
+            />
+
+            <View style={styles.actionRow}>
+              <TouchableOpacity style={styles.primaryButton} disabled={savingFirstPet} onPress={saveFirstPet}>
+                <Text style={styles.primaryText}>{savingFirstPet ? 'Saving...' : 'Save Pet and Continue'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+          ) : (<>
 
           <View style={styles.card}>
             <View onLayout={(e) => { fieldPositions.current.petId = e.nativeEvent.layout.y; }}>
@@ -449,6 +616,7 @@ export default function PetOwnerAppointment({ navigation, route }) {
               </TouchableOpacity>
             </View>
           </View>
+          </>)}
 
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>My Appointments</Text>

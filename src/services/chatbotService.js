@@ -1,11 +1,25 @@
 import { supabase } from "../config/supabaseClient";
+import { CLINIC_HOURS_TEXT, CLINIC_INFO, CLINIC_PHONES_TEXT } from "../constants/clinicInfo";
+import { withDrTitle } from "../utils/vetName";
 import { GROQ_AUTH_KEY, GROQ_ENDPOINT } from "./groqProxy";
 
 // PawCruz Pet Care Assistant. Answers come from Groq (same groq-chat Edge
 // Function and model as the medical-record and inventory AI features).
-// Every answer is generated for the owner's actual question. If the AI can't
-// be reached the owner sees a "try again" error, never a canned answer, except
-// for emergency wording, which always gets the emergency advice below.
+//
+// Accuracy safeguards, in order:
+// 1. Questions about the clinic itself (address, phone, hours, email or
+//    website, prices, booking, app pages) are answered straight from
+//    constants/clinicInfo.js, without the AI.
+// 2. The AI is given only verified clinic facts plus live app data (current
+//    clinic time, active veterinarians, the owner's registered pets), and is
+//    told never to invent clinic details, links or contacts.
+// 3. Every AI reply is checked for URLs, email addresses, phone numbers and
+//    street addresses that aren't the clinic's. If one slips in, the AI is
+//    asked once to rewrite without it; failing that, the sentences holding it
+//    are removed and the real contact details are added.
+// If the AI can't be reached the owner sees a "try again" error, never a
+// canned answer, except for emergency wording, which always gets the
+// emergency advice below.
 
 const GROQ_MODEL = "openai/gpt-oss-20b";
 
@@ -23,12 +37,28 @@ const CONCERN_LEVELS = {
 };
 const LEGACY_URGENCY = { emergency: "emergency", same_day: "concerning", routine: "mild", unknown: "unclear" };
 
-const SYSTEM_PROMPT = `You are the PawCruz Pet Care Assistant for Cruz Veterinary Clinic (PawCruz), chatting with a pet owner in the PawCruz app.
+const { name: CLINIC_NAME, address: CLINIC_ADDRESS, hours: HOURS } = CLINIC_INFO;
 
-Clinic facts:
-- Open every day, 9:00 AM to 7:00 PM.
-- Owners book a General Consultation from the Book Appointment page (choose the pet, veterinarian, date and an available time).
-- My Queue shows their queue number on the visit day; Animal Patients shows each pet's records and vaccinations.
+const SYSTEM_PROMPT = `You are the PawCruz Pet Care Assistant for ${CLINIC_NAME} (PawCruz), chatting with a pet owner in the PawCruz web app.
+
+Verified clinic facts. These are the ONLY clinic details you may state:
+- Name: ${CLINIC_NAME} (PawCruz).
+- Address: ${CLINIC_ADDRESS}. On arrival, look for ${CLINIC_INFO.building}; the clinic is ${CLINIC_INFO.unit}.
+- Directions: whenever your reply mentions the address, the app shows a "Get directions" button under it that opens Google Maps with directions from the owner's location.
+- Phone: ${CLINIC_PHONES_TEXT}.
+- Hours: open every day, ${CLINIC_HOURS_TEXT}.
+- Appointments: General Consultation, booked in 10-minute slots on the Book Appointment page (choose the pet, veterinarian, date and an available time).
+- App pages, by their menu names: Dashboard; Animal Patients (each pet's profile, medical records and vaccinations); Book Appointment; Appointments (the owner's bookings); Queue (their queue number on the visit day); Messages (chat with the veterinarian assigned to a confirmed appointment); Notifications; Profile.
+
+Accuracy rules (most important):
+- For anything about the clinic, use only the verified facts above and the app information given to you in this conversation. Never invent or guess an address, branch, landmark, route, commute or travel time, phone number, email, website, social media page, link or URL, price or fee, promo, service, staff or veterinarian name, schedule, or holiday hours.
+- Never write a URL, web link or email address. Refer to app pages by their menu name, for example "the Book Appointment page".
+- Location or directions questions ("where are you?", "how do I get there?"): give the full address, say to look for ${CLINIC_INFO.building} (the clinic is ${CLINIC_INFO.unit}), tell them to tap "Get directions" below your message for directions from where they are, and offer the phone numbers in case they can't find it. Don't describe routes, transport or nearby places yourself.
+- If the owner asks for a clinic detail that is not listed (prices, email, website, Facebook page, parking, holiday hours, whether a particular service, test or vaccine is offered), say you don't have that information and suggest calling the clinic at ${CLINIC_PHONES_TEXT}.
+- Never stop at "I don't have that". Always add the most useful next step you can verify: the address and "Get directions" button, the phone numbers, whether the clinic is open right now, or the right app page.
+- You cannot see the owner's appointments, queue status, payments, messages or medical records, and you cannot book, cancel or change anything. Point them to the right app page instead.
+- For emergencies, tell them to go to the nearest emergency veterinary clinic. Do not name, locate or recommend any other clinic, hospital, pharmacy, pet shop, product or brand.
+- For pet health, give well-established, mainstream veterinary guidance only. Don't cite studies, statistics or sources, and don't present a guess as a fact. If you are not sure, say so and suggest asking a veterinarian.
 
 How to answer:
 1. First work out exactly what the owner is asking: the animal (dog, cat, rabbit, hamster, bird, fish, turtle or other pet), the specific concern, and what was already said earlier in this conversation. Read past spelling mistakes and informal English, Tagalog or Taglish ("why cats vomit hair" = why cats throw up hairballs; "ayaw kumain ng aso ko" = my dog won't eat).
@@ -47,7 +77,7 @@ Safety:
 - Never name medicines with doses, never invent dosages, never suggest human medicines (paracetamol, ibuprofen, aspirin are dangerous for pets).
 - Emergencies (trouble breathing, seizures, collapse, suspected poisoning or a toxic food actually eaten, heavy bleeding, bloated hard belly, straining to urinate with nothing coming out, heat stroke, hit by a vehicle): say clearly to go to the nearest emergency veterinary clinic now, with one or two safe first steps.
 
-Format: at most about 130 words, short paragraphs, "- " for lists. Plain text only: no markdown, no asterisks, no headings.
+Format: at most about 130 words, short paragraphs, "- " for lists. Plain text only: no markdown, no asterisks, no headings, no links.
 
 Choose "concern" from what the owner describes, not from the topic:
 - "info": a general question with no sick pet described ("Why do cats get hairballs?", "How often should I bathe my dog?", "Can dogs eat chocolate?").
@@ -94,6 +124,286 @@ const EMERGENCY_REPLY = {
   suggestedAction: "emergency_vet"
 };
 
+// ---------------------------------------------------------------------------
+// Clinic time
+// ---------------------------------------------------------------------------
+
+// The clinic's local date and time, whatever the owner's device is set to.
+function clinicNow(date = new Date()) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: CLINIC_INFO.timeZone,
+      weekday: "long",
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      hourCycle: "h23"
+    }).formatToParts(date).map(part => [part.type, part.value])
+  );
+  const hour = Number(parts.hour) % 24;
+  const minute = Number(parts.minute);
+  const hour12 = hour % 12 || 12;
+  return {
+    hour,
+    isOpen: hour >= HOURS.openHour && hour < HOURS.closeHour,
+    label: `${parts.weekday}, ${parts.month} ${parts.day}, ${parts.year}, ${hour12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`
+  };
+}
+
+function openNowSentence(now) {
+  if (now.isOpen) return `We're open right now, until ${HOURS.close} today.`;
+  return `We're closed right now and open again at ${HOURS.open}${now.hour >= HOURS.closeHour ? " tomorrow" : ""}.`;
+}
+
+// ---------------------------------------------------------------------------
+// Instant answers from the verified clinic facts
+// ---------------------------------------------------------------------------
+
+const SERVICE_WORDS = "consult|consultation|check-?up|vaccin|vaccine|bakuna|deworm|spay|neuter|kapon|groom|surgery|operation|x-?ray|ultrasound|lab|test|confine|service|visit|appointment";
+
+const CALL_SENTENCE = `You can call ${CLINIC_NAME} at ${CLINIC_PHONES_TEXT}; tap a number below to call.`;
+const MESSAGES_SENTENCE = "Once you have a confirmed appointment, you can also message your veterinarian from Messages.";
+const FIND_US_SENTENCE = `When you arrive, look for ${CLINIC_INFO.building}; the clinic is ${CLINIC_INFO.unit}.`;
+const paragraphs = (...parts) => parts.filter(Boolean).join("\n\n");
+
+// Each answer ends with something the owner can act on: a number to call,
+// the "Get directions" button, whether the clinic is open now, or a page.
+const INSTANT_REPLIES = [
+  {
+    // Prices aren't published, so they're never quoted.
+    patterns: [
+      /\bmagkano\b/,
+      /\bhow much\b.{0,60}\b(?:cost|charge|pay|price|fee)/,
+      new RegExp(`\\bhow much (?:is|are|does|do|for|ang|po)\\b.{0,40}\\b(?:${SERVICE_WORDS})`),
+      new RegExp(`\\b(?:price|prices|pricing|fee|fees|rates?|cost)\\b.{0,40}\\b(?:${SERVICE_WORDS})`),
+      new RegExp(`\\b(?:${SERVICE_WORDS})\\w*\\b.{0,40}\\b(?:price|prices|pricing|fee|fees|rates?|cost)\\b`)
+    ],
+    reply: () => paragraphs(
+      "I don't have the clinic's current prices, so I can't quote a fee.",
+      `${CALL_SENTENCE} The staff can tell you the price of a consultation, vaccination or other service. ${openNowSentence(clinicNow())}`
+    ),
+    suggestedAction: "contact_clinic"
+  },
+  {
+    patterns: [
+      /\b(?:your|the clinic'?s?|pawcruz'?s?|cruz'?s?)\s+(?:email|e-mail|website|web ?site|facebook|fb|instagram|tiktok|social media|page)\b/,
+      /\bdo you have (?:an? )?(?:email|e-mail|website|web ?site|facebook|fb page|instagram|tiktok|social media)\b/,
+      /\b(?:email|e-mail|website|facebook|fb page|instagram)\b.{0,20}\b(?:nyo|niyo|ninyo|ng clinic|of the clinic|of pawcruz)\b/
+    ],
+    reply: () => paragraphs(
+      "I don't have an email address, website or social media page for the clinic, so I won't guess one.",
+      `${CALL_SENTENCE} ${MESSAGES_SENTENCE}`
+    ),
+    suggestedAction: "contact_clinic"
+  },
+  {
+    // Where the clinic is and how to get there.
+    patterns: [
+      /\b(?:clinic|your|pawcruz|cruz)'?s? (?:address|location)\b/,
+      /\b(?:address|location) (?:of|ng) (?:the |your )?(?:clinic|vet|pawcruz|cruz)\b/,
+      /\bwhat(?:'s| is) (?:the|your) (?:address|location)\b/,
+      /\b(?:what|which) (?:location|place|area|city|street)\b.{0,25}\b(?:clinic|pawcruz|cruz|you)\b/,
+      /\bwhere(?:'s| is| are) (?:the clinic|you|pawcruz|cruz|your clinic|the vet clinic)\b/,
+      /\bwhere (?:is|are) (?:it|you|the clinic) located\b/,
+      /\bhow (?:to|do i|can i|do we|can we) (?:get|go|commute|travel) (?:there|to (?:the clinic|your clinic|pawcruz|cruz|you))\b/,
+      /\b(?:directions?|route|commute)\b.{0,30}\b(?:clinic|pawcruz|cruz|there|you)\b/,
+      /\b(?:google maps|waze)\b/,
+      /\b(?:map|pin|landmark)\b.{0,20}\b(?:clinic|pawcruz|cruz|you|location|nyo|niyo)\b/,
+      /\b(?:saan|nasaan)\b.{0,20}\b(?:clinic|klinika|kayo|pawcruz|cruz)\b/,
+      /\b(?:paano|pano) (?:po )?(?:pumunta|makapunta|makarating)\b/,
+      /\baddress (?:nyo|niyo|ninyo|ng clinic)\b/
+    ],
+    reply: () => paragraphs(
+      `${CLINIC_NAME} is at ${CLINIC_ADDRESS}. ${FIND_US_SENTENCE}`,
+      `Tap "Get directions" below to open Google Maps with directions from where you are. If you have trouble finding us, call ${CLINIC_PHONES_TEXT}.`,
+      openNowSentence(clinicNow())
+    ),
+    suggestedAction: "clinic_location"
+  },
+  {
+    patterns: [
+      /\b(?:contact|phone|mobile|cell(?:phone)?|telephone|landline) (?:number|no\.?|details|info)\b/,
+      /\bhow (?:can|do) i (?:contact|call|reach)\b/,
+      /\b(?:call|contact|reach|text) (?:the clinic|you|pawcruz|cruz)\b/,
+      /\b(?:numero|number) (?:nyo|niyo|ninyo|ng clinic)\b/,
+      /\bpaano (?:kayo )?(?:tawagan|ma-?contact|makontak)\b/,
+      /\bhotline\b/
+    ],
+    reply: () => paragraphs(
+      `${CALL_SENTENCE} The clinic is open ${CLINIC_HOURS_TEXT}. ${openNowSentence(clinicNow())}`,
+      `${MESSAGES_SENTENCE} If your pet has an emergency while the clinic is closed, go to the nearest emergency veterinary clinic.`
+    ),
+    suggestedAction: "contact_clinic"
+  },
+  {
+    patterns: [
+      /clinic hours|opening hours|closing hours|business hours|office hours|your hours/,
+      /\b(?:what time|when) (?:do|does|is|are|will) (?:you|the clinic|pawcruz|cruz|it)\b.{0,20}\b(?:open|close)/,
+      /\b(?:are you|is the clinic|is pawcruz|is cruz|is it) (?:still )?(?:open|closed)\b/,
+      /\b(?:you|clinic|pawcruz|cruz)\b.{0,20}\bopen (?:on )?(?:now|today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekends?|holidays?|christmas|new year)\b/,
+      /\b(?:ano|anong|anung) oras\b.{0,30}\b(?:bukas|open|sarado|close|magsasara|nagbubukas)/,
+      /\b(?:bukas|open|sarado) (?:ba |po )*(?:kayo|ang clinic)\b/
+    ],
+    reply: message => {
+      const holiday = /\b(?:holiday|christmas|new year|pasko|undas|holy week|semana santa)\b/.test(message);
+      return paragraphs(
+        `${CLINIC_NAME} is open ${CLINIC_HOURS_TEXT}. ${openNowSentence(clinicNow())}`,
+        holiday && `Holiday schedules can differ, so please call ${CLINIC_PHONES_TEXT} to confirm before you go.`,
+        "To skip the wait, book ahead on the Book Appointment page."
+      );
+    },
+    suggestedAction: "book_appointment"
+  },
+  {
+    patterns: [
+      /book (?:an )?appointment|make an appointment|schedule an appointment|schedule a visit/,
+      /\b(?:can i |could i )?(?:get|book|make|schedule) (?:an? )?appointment\b/
+    ],
+    reply: () => paragraphs(
+      "You can book a General Consultation on the Book Appointment page: choose your registered pet, your preferred veterinarian, the date, and an available time.",
+      `Appointments are in 10-minute slots during clinic hours (${CLINIC_HOURS_TEXT}). After booking, you'll see it under Appointments, and on the visit day your queue number appears under Queue.`
+    ),
+    suggestedAction: "book_appointment"
+  },
+  {
+    patterns: [/what should i bring|what do i bring|bring.+(?:appointment|visit)|prepare.+(?:appointment|visit)|first visit/],
+    reply: () => "Please bring any previous medical or vaccination records, a list of current medicines, and your pet's usual leash or carrier. It also helps to note any recent changes in behavior or appetite.",
+    suggestedAction: "none"
+  },
+  {
+    patterns: [/medical record|health record|visit history|vaccination record|past visit|previous visit/],
+    reply: () => "Open Animal Patients from your pet-owner menu and select your pet to review its available visit history, diagnoses, treatments, and vaccination information.",
+    suggestedAction: "none"
+  },
+  {
+    patterns: [
+      /my queue|clinic queue|queue position|queue number|waiting list/,
+      /\bhow many (?:people|pets|patients) are ahead of me\b/,
+      /\bwhere am i in (?:the )?queue\b/
+    ],
+    reply: () => "You can check your queue number and position on your visit day from Queue in the pet-owner menu.",
+    suggestedAction: "none"
+  }
+];
+
+// An answer for questions about the clinic itself, straight from the verified
+// facts, or null when the AI should answer. Emergencies, and follow-ups right
+// after an emergency answer ("how do I get there?" may mean the emergency
+// clinic), always go to the AI so the advice fits the situation.
+export function getInstantReply(message, { previousUrgency } = {}) {
+  const text = String(message || "").toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
+  if (!text || isEmergencyText(text) || previousUrgency === "emergency") return null;
+  const match = INSTANT_REPLIES.find(entry => entry.patterns.some(pattern => pattern.test(text)));
+  if (!match) return null;
+  return { reply: match.reply(text), urgency: "routine", suggestedAction: match.suggestedAction };
+}
+
+// Replies that mention where the clinic is get the "Get directions" button.
+const mentionsClinicLocation = text => /felimarc|a\. ?luna st/i.test(String(text || ""));
+
+// ---------------------------------------------------------------------------
+// Unverified details in AI replies
+// ---------------------------------------------------------------------------
+
+const ALLOWED_PHONES = new Set(CLINIC_INFO.phones.map(phone => phone.replace(/\D/g, "")));
+
+const DETAIL_PATTERNS = [
+  { kind: "email address", pattern: /[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/gi },
+  {
+    kind: "link",
+    pattern: /\b(?:https?:\/\/|www\.)[^\s)>\]]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|ph|gov|edu|io|co|info|vet|app|me|link|ly|gl)\b(?:\/[^\s)>\]]*)?/gi
+  },
+  { kind: "phone number", pattern: /(?:\+?63|\b0)[\s.-]?9\d{2}[\s.-]?\d{3}[\s.-]?\d{4}\b/g, phone: true },
+  { kind: "phone number", pattern: /(?:\(0?2\)|\b02)[\s.-]?\d{3,4}[\s.-]?\d{4}\b/g, phone: true },
+  { kind: "phone number", pattern: /\+\d{1,3}[\s.-]?\(?\d{1,4}\)?(?:[\s.-]?\d{2,4}){2,4}\b/g, phone: true },
+  { kind: "phone number", pattern: /\b\d{3}-\d{4}\b/g, phone: true },
+  {
+    kind: "address",
+    pattern: /\b\d{1,5}[A-Z]?\s+(?:[A-Z][A-Za-z.'-]*\s+){0,4}(?:St(?!\.?\s*Bernard)|Street|Ave|Avenue|Road|Rd|Blvd|Boulevard|Highway|Hwy|Drive|Lane)\b\.?/g
+  },
+  { kind: "address", pattern: /\b(?:Brgy\.?|Barangay)\s+[A-Z0-9][\w.-]*/g }
+];
+
+function isClinicPhone(text) {
+  const digits = text.replace(/\D/g, "");
+  return ALLOWED_PHONES.has(digits.length === 12 && digits.startsWith("63") ? `0${digits.slice(2)}` : digits);
+}
+
+// Links, email addresses, phone numbers and street addresses in `text` that
+// aren't the clinic's verified details, as { start, end, kind }.
+export function findUnverifiedDetails(text) {
+  const source = String(text || "");
+  // Blank out the clinic's own address so it is never flagged.
+  const addressAt = source.toLowerCase().indexOf(CLINIC_ADDRESS.toLowerCase());
+  const scan = addressAt === -1
+    ? source
+    : source.slice(0, addressAt) + " ".repeat(CLINIC_ADDRESS.length) + source.slice(addressAt + CLINIC_ADDRESS.length);
+
+  const found = [];
+  for (const { kind, pattern, phone } of DETAIL_PATTERNS) {
+    for (const match of scan.matchAll(pattern)) {
+      if (phone && isClinicPhone(match[0])) continue;
+      found.push({ start: match.index, end: match.index + match[0].length, kind });
+    }
+  }
+  return found;
+}
+
+// Words before a full stop that don't end a sentence ("Dr. Cruz", "A. Luna").
+const ABBREVIATION = /(?:^|\s)(?:dr|st|mr|mrs|ms|vs|e\.g|i\.e|[a-z])$/i;
+
+function sentenceRanges(text) {
+  const ranges = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    const endsSentence =
+      ch === "\n" ||
+      (/[.!?]/.test(ch) && (i + 1 === text.length || /\s/.test(text[i + 1])) &&
+        !(ch === "." && ABBREVIATION.test(text.slice(start, i))));
+    if (endsSentence) {
+      ranges.push({ start, end: i + 1 });
+      start = i + 1;
+    }
+  }
+  if (start < text.length) ranges.push({ start, end: text.length });
+  return ranges;
+}
+
+// Drops every sentence holding an unverified detail and adds the clinic's
+// real contact details in their place.
+export function removeUnverifiedDetails(text) {
+  const source = String(text || "");
+  const details = findUnverifiedDetails(source);
+  if (!details.length) return source;
+
+  const kept = sentenceRanges(source)
+    .filter(range => !details.some(detail => detail.start < range.end && detail.end > range.start))
+    .map(range => source.slice(range.start, range.end))
+    .join("")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  const contact = `For clinic details, call ${CLINIC_NAME} at ${CLINIC_PHONES_TEXT}, or visit ${CLINIC_ADDRESS}.`;
+  return kept ? `${kept}\n\n${contact}` : `I don't have that information. ${contact}`;
+}
+
+// ---------------------------------------------------------------------------
+// Live app data for the AI
+// ---------------------------------------------------------------------------
+
+const cache = new Map();
+async function cached(key, ttlMs, load) {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.value;
+  const value = await load();
+  cache.set(key, { at: Date.now(), value });
+  return value;
+}
+
 function ageText(dateOfBirth) {
   if (!dateOfBirth) return "";
   const born = new Date(`${dateOfBirth}T00:00:00`);
@@ -102,34 +412,76 @@ function ageText(dateOfBirth) {
   return months >= 24 ? `${Math.floor(months / 12)} years` : `${months} months`;
 }
 
-// The selected pet's basics, so answers fit the animal (best effort).
-async function getPetContext(petId) {
-  if (!petId) return "";
+// Active veterinarians, so the AI never invents a vet's name (best effort).
+async function getVeterinarianContext() {
   try {
-    const { data } = await supabase.from("pets")
-      .select("pet_name, species, breed, sex, date_of_birth, weight, allergies, existing_conditions")
-      .eq("id", petId)
-      .maybeSingle();
-    if (!data) return "";
-    const facts = [
-      `Name: ${data.pet_name}`,
-      data.species && `Species: ${data.species}`,
-      data.breed && `Breed: ${data.breed}`,
-      data.sex && data.sex !== "Unknown" && `Sex: ${data.sex}`,
-      ageText(data.date_of_birth) && `Age: about ${ageText(data.date_of_birth)}`,
-      data.weight && `Weight: ${data.weight} kg`,
-      data.allergies && `Known allergies: ${data.allergies}`,
-      data.existing_conditions && `Existing conditions: ${data.existing_conditions}`
-    ].filter(Boolean);
-    return `The owner selected this pet in the app:\n${facts.join("\n")}\nUse these details when relevant. If the owner asks about a different animal, answer for the animal they mention.`;
+    const names = await cached("veterinarians", 10 * 60 * 1000, async () => {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("full_name, account_status")
+        .eq("role", "veterinarian")
+        .order("full_name");
+      if (error) throw error;
+      return (data || [])
+        .filter(row => String(row.account_status || "").toLowerCase() === "active")
+        .map(row => withDrTitle(row.full_name))
+        .filter(Boolean);
+    });
+    if (!names.length) return "";
+    return `Veterinarians at the clinic (from the app): ${names.join(", ")}. Never mention any other veterinarian. Which veterinarian is free on a given date and time is shown on the Book Appointment page; don't state their schedules.`;
   } catch {
     return "";
   }
 }
 
+// The owner's registered pets, so answers fit the animal without the owner
+// having to pick one first (best effort).
+async function getOwnerPetsContext(ownerId) {
+  if (!ownerId) return "";
+  try {
+    const pets = await cached(`pets:${ownerId}`, 2 * 60 * 1000, async () => {
+      const { data, error } = await supabase
+        .from("pets")
+        .select("pet_name, species, breed, sex, date_of_birth, weight, allergies, existing_conditions")
+        .eq("owner_id", ownerId)
+        .eq("is_archived", false)
+        .order("pet_name")
+        .limit(10);
+      if (error) throw error;
+      return data || [];
+    });
+    if (!pets.length) return "";
+    const lines = pets.map(pet => {
+      const facts = [
+        pet.species,
+        pet.breed,
+        pet.sex && pet.sex !== "Unknown" && pet.sex.toLowerCase(),
+        ageText(pet.date_of_birth) && `about ${ageText(pet.date_of_birth)} old`,
+        pet.weight && `${pet.weight} kg`,
+        pet.allergies && `allergies: ${pet.allergies}`,
+        pet.existing_conditions && `existing conditions: ${pet.existing_conditions}`
+      ].filter(Boolean);
+      return `- ${pet.pet_name}: ${facts.join(", ")}`;
+    });
+    return `The owner's registered pets (from the app):\n${lines.join("\n")}\nWhen the owner names one of these pets, or mentions a species they have only one of, use that pet's details. Otherwise answer generally and don't assume which pet they mean.`;
+  } catch {
+    return "";
+  }
+}
+
+function timeContext() {
+  const now = clinicNow();
+  return `Current date and time at the clinic (${CLINIC_INFO.timeZone}): ${now.label}. The clinic is ${now.isOpen ? "open" : "closed"} right now.`;
+}
+
+// ---------------------------------------------------------------------------
+// Groq
+// ---------------------------------------------------------------------------
+
 // Plain text for the chat bubble: no markdown symbols the model may add.
 function cleanReply(text) {
   return String(text || "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/\*\*(.+?)\*\*/g, "$1")
     .replace(/(^|\s)\*(\S.*?)\*(?=\s|$)/g, "$1$2")
     .replace(/^#{1,6}\s*/gm, "")
@@ -186,9 +538,12 @@ async function callGroq(messages, jsonMode = true, attempt = 0) {
       body: JSON.stringify({
         model: GROQ_MODEL,
         messages,
-        temperature: 0.4,
-        max_tokens: 1500,
-        reasoning_effort: "low",
+        // Low temperature and more reasoning: favour accurate, grounded
+        // answers over varied wording. Reasoning tokens count toward
+        // max_tokens, hence the larger budget.
+        temperature: 0.2,
+        max_tokens: 3000,
+        reasoning_effort: "medium",
         ...(jsonMode ? { response_format: { type: "json_object" } } : {})
       })
     });
@@ -219,10 +574,40 @@ async function callGroq(messages, jsonMode = true, attempt = 0) {
   return data?.choices?.[0]?.message?.content || "";
 }
 
-export async function askPetAssistant({ messages, petId = null }) {
+// Asks the AI once to rewrite a reply without the unverified details it
+// contained; if that doesn't come back clean, the details are removed.
+async function correctUnverifiedDetails(prompt, result) {
+  const details = findUnverifiedDetails(result.reply);
+  if (!details.length) return result;
+
+  const kinds = [...new Set(details.map(detail => detail.kind))].join(", ");
+  try {
+    const corrected = parseModelOutput(await callGroq([
+      ...prompt,
+      { role: "assistant", content: JSON.stringify({ reply: result.reply }) },
+      {
+        role: "system",
+        content: `Your last reply included details that are not in the verified clinic facts (${kinds}). Rewrite the same answer without any ${kinds}. Use only the verified clinic facts; if the owner needs something that isn't listed, tell them to call the clinic at ${CLINIC_PHONES_TEXT}. Respond with the same JSON format.`
+      }
+    ]));
+    if (corrected && !findUnverifiedDetails(corrected.reply).length) return corrected;
+  } catch {
+    // Fall through to removing the details.
+  }
+  return { ...result, reply: removeUnverifiedDetails(result.reply) };
+}
+
+export async function askPetAssistant({ messages, ownerId = null }) {
   const history = (Array.isArray(messages) ? messages : [])
     .filter(message => ["user", "assistant"].includes(message?.role) && String(message.content || "").trim())
-    .map(message => ({ role: message.role, content: String(message.content).trim().slice(0, message.role === "user" ? 1000 : 1200) }))
+    .map(message => {
+      const content = String(message.content).trim();
+      // Earlier replies (including ones saved before these safeguards) are
+      // cleaned too, so a made-up detail is never fed back to the AI.
+      return message.role === "user"
+        ? { role: "user", content: content.slice(0, 1000) }
+        : { role: "assistant", content: removeUnverifiedDetails(content).slice(0, 1200) };
+    })
     .slice(-10);
   const latestUserMessage = history.filter(message => message.role === "user").map(message => message.content).at(-1);
 
@@ -245,10 +630,13 @@ export async function askPetAssistant({ messages, petId = null }) {
     return unavailable("PROVIDER_AUTH");
   }
 
-  const petContext = await getPetContext(petId);
+  const [vetContext, petsContext] = await Promise.all([
+    getVeterinarianContext(),
+    getOwnerPetsContext(ownerId)
+  ]);
   const prompt = [
     { role: "system", content: SYSTEM_PROMPT },
-    ...(petContext ? [{ role: "system", content: petContext }] : []),
+    { role: "system", content: [timeContext(), vetContext, petsContext].filter(Boolean).join("\n\n") },
     ...history
   ];
 
@@ -273,6 +661,12 @@ export async function askPetAssistant({ messages, petId = null }) {
   }
 
   if (!result) return unavailable("PROVIDER_UNAVAILABLE");
+
+  result = await correctUnverifiedDetails(prompt, result);
+
+  if (["routine", "unknown"].includes(result.urgency) && mentionsClinicLocation(result.reply)) {
+    result = { ...result, suggestedAction: "clinic_location" };
+  }
 
   // Safety net: an emergency described right now is always flagged.
   if (emergency && result.urgency !== "emergency") {

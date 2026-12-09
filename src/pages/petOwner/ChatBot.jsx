@@ -11,7 +11,8 @@ import {
   ArrowRight,
   CalendarDays,
   Clock3,
-  PawPrint,
+  MapPin,
+  Phone,
   RotateCcw,
   Send,
   ShieldCheck,
@@ -26,17 +27,16 @@ import chatbotImage from "../../assets/reference/chatbot.png";
 
 import {
   askPetAssistant,
+  getInstantReply,
 } from "../../services/chatbotService";
 
-import {
-  getPetOptions,
-} from "../../services/petService";
+import { CLINIC_INFO } from "../../constants/clinicInfo";
 
 import { formatClockTime } from "../../utils/timeFormat";
 
 const SUGGESTED_PROMPTS = [
   "My dog has no appetite. What should I check?",
-  "What are your clinic hours?",
+  "Where is the clinic and how do I get there?",
   "How do I book an appointment?",
   "What warning signs need urgent veterinary care?",
 ];
@@ -243,176 +243,6 @@ function getHighestMessageNumber(
   );
 }
 
-function getLocalReply(
-  message
-) {
-  const normalizedMessage =
-    message.toLowerCase();
-
-  const asksAboutClinicHours =
-    normalizedMessage.includes(
-      "clinic hours"
-    ) ||
-    normalizedMessage.includes(
-      "opening hours"
-    ) ||
-    normalizedMessage.includes(
-      "closing hours"
-    ) ||
-    /what time.+(open|close)/.test(
-      normalizedMessage
-    ) ||
-    /when (is|are).+(open|closed)/.test(
-      normalizedMessage
-    ) ||
-    /\b(?:are you|is the clinic|is pawcruz) open\b/.test(
-      normalizedMessage
-    ) ||
-    /\bopen on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/.test(
-      normalizedMessage
-    );
-
-  if (asksAboutClinicHours) {
-    return {
-      reply:
-        "Cruz Veterinary Clinic is open Monday through Sunday, from 9:00 AM to 7:00 PM. You can book a visit any day that works for you.",
-
-      urgency:
-        "routine",
-
-      suggestedAction:
-        "book_appointment",
-    };
-  }
-
-  if (
-    normalizedMessage.includes(
-      "book an appointment"
-    ) ||
-    normalizedMessage.includes(
-      "book appointment"
-    ) ||
-    normalizedMessage.includes(
-      "make an appointment"
-    ) ||
-    normalizedMessage.includes(
-      "schedule an appointment"
-    ) ||
-    normalizedMessage.includes(
-      "schedule a visit"
-    ) ||
-    /\b(?:can i |could i )?(?:get|book|make|schedule) (?:an? )?appointment\b/.test(
-      normalizedMessage
-    )
-  ) {
-    return {
-      reply:
-        "You can schedule a General Consultation from the Book Appointment page. Choose your registered pet, preferred veterinarian, appointment date, and an available time.",
-
-      urgency:
-        "routine",
-
-      suggestedAction:
-        "book_appointment",
-    };
-  }
-
-  if (
-    normalizedMessage.includes(
-      "what should i bring"
-    ) ||
-    normalizedMessage.includes(
-      "what do i bring"
-    ) ||
-    /bring.+(appointment|visit)/.test(
-      normalizedMessage
-    ) ||
-    /prepare.+(appointment|visit)/.test(
-      normalizedMessage
-    ) ||
-    normalizedMessage.includes(
-      "first visit"
-    )
-  ) {
-    return {
-      reply:
-        "Please bring any previous medical or vaccination records, a list of current medicines, and your pet's usual leash or carrier. It also helps to note any recent changes in behavior or appetite.",
-
-      urgency:
-        "routine",
-
-      suggestedAction:
-        "none",
-    };
-  }
-
-  if (
-    normalizedMessage.includes(
-      "medical record"
-    ) ||
-    normalizedMessage.includes(
-      "health record"
-    ) ||
-    normalizedMessage.includes(
-      "visit history"
-    ) ||
-    normalizedMessage.includes(
-      "vaccination record"
-    ) ||
-    normalizedMessage.includes(
-      "past visit"
-    ) ||
-    normalizedMessage.includes(
-      "previous visit"
-    )
-  ) {
-    return {
-      reply:
-        "Open Animal Patients from your pet-owner menu and select your pet to review its available visit history, diagnoses, treatments, and vaccination information.",
-
-      urgency:
-        "routine",
-
-      suggestedAction:
-        "none",
-    };
-  }
-
-  if (
-    normalizedMessage.includes(
-      "my queue"
-    ) ||
-    normalizedMessage.includes(
-      "clinic queue"
-    ) ||
-    normalizedMessage.includes(
-      "queue position"
-    ) ||
-    normalizedMessage.includes(
-      "waiting list"
-    ) ||
-    /\bhow many (?:people|pets|patients) are ahead of me\b/.test(
-      normalizedMessage
-    ) ||
-    /\bwhere am i in (?:the )?queue\b/.test(
-      normalizedMessage
-    )
-  ) {
-    return {
-      reply:
-        "You can check your current position and queue updates from My Queue in the pet-owner menu.",
-
-      urgency:
-        "routine",
-
-      suggestedAction:
-        "none",
-    };
-  }
-
-  return null;
-}
-
 export default function ChatBot({
   profile,
 }) {
@@ -447,26 +277,6 @@ export default function ChatBot({
     isTyping,
     setIsTyping,
   ] = useState(false);
-
-  const [
-    pets,
-    setPets,
-  ] = useState([]);
-
-  const [
-    selectedPetId,
-    setSelectedPetId,
-  ] = useState("");
-
-  const [
-    petsLoading,
-    setPetsLoading,
-  ] = useState(true);
-
-  const [
-    petLoadError,
-    setPetLoadError,
-  ] = useState("");
 
   const [
     requestError,
@@ -538,10 +348,6 @@ export default function ChatBot({
 
     setRequestError(
       null
-    );
-
-    setSelectedPetId(
-      ""
     );
   }, [
     profile?.id,
@@ -617,84 +423,6 @@ export default function ChatBot({
     };
   }, []);
 
-  useEffect(() => {
-    let isCurrent =
-      true;
-
-    async function loadPets() {
-      if (!profile?.id) {
-        if (isCurrent) {
-          setPets([]);
-
-          setPetsLoading(
-            false
-          );
-        }
-
-        return;
-      }
-
-      setPetsLoading(true);
-
-      setPetLoadError(
-        ""
-      );
-
-      try {
-        const petOptions =
-          await getPetOptions(
-            profile.id
-          );
-
-        if (!isCurrent) {
-          return;
-        }
-
-        setPets(
-          petOptions
-        );
-
-        setSelectedPetId(
-          (currentId) =>
-            petOptions.some(
-              (pet) =>
-                pet.id ===
-                currentId
-            )
-              ? currentId
-              : ""
-        );
-      } catch (error) {
-        if (!isCurrent) {
-          return;
-        }
-
-        setPets([]);
-
-        setSelectedPetId(
-          ""
-        );
-
-        setPetLoadError(
-          error.message ||
-            "Unable to load your pets."
-        );
-      } finally {
-        if (isCurrent) {
-          setPetsLoading(
-            false
-          );
-        }
-      }
-    }
-
-    loadPets();
-
-    return () => {
-      isCurrent = false;
-    };
-  }, [profile?.id]);
-
   function getConversationHistory(
     userText
   ) {
@@ -758,10 +486,7 @@ export default function ChatBot({
   }
 
   async function requestAssistant(
-    history,
-    petId =
-      selectedPetId ||
-      null
+    history
   ) {
     if (
       inFlightRef.current
@@ -792,7 +517,11 @@ export default function ChatBot({
             messages:
               history,
 
-            petId,
+            // The owner's registered pets are given to the assistant,
+            // so answers fit the pet they mention without picking one.
+            ownerId:
+              profile?.id ||
+              null,
           }
         );
 
@@ -826,8 +555,6 @@ export default function ChatBot({
           "The pet care assistant is temporarily unavailable. Please try again later.",
 
         history,
-
-        petId,
       });
     } finally {
       if (
@@ -875,9 +602,21 @@ export default function ChatBot({
         `user-message-${messageId}`
       );
 
+    // Clinic questions (address, phone, hours, prices...) are answered
+    // straight from the verified clinic details, not by the AI.
     const localReply =
-      getLocalReply(
-        trimmedMessage
+      getInstantReply(
+        trimmedMessage,
+        {
+          previousUrgency:
+            [...messages]
+              .reverse()
+              .find(
+                (message) =>
+                  message.sender ===
+                  "assistant"
+              )?.urgency,
+        }
       );
 
     const history =
@@ -930,9 +669,7 @@ export default function ChatBot({
     );
 
     requestAssistant(
-      history,
-      selectedPetId ||
-        null
+      history
     );
   }
 
@@ -970,8 +707,7 @@ export default function ChatBot({
     }
 
     requestAssistant(
-      requestError.history,
-      requestError.petId
+      requestError.history
     );
   }
 
@@ -1144,78 +880,13 @@ export default function ChatBot({
                 </h3>
 
                 <p>
-                  Ask general
-                  questions or
-                  select a pet for
-                  more relevant,
-                  safety-focused
-                  guidance.
+                  Ask about pet
+                  care or the
+                  clinic. Mention
+                  your pet's name
+                  for answers that
+                  fit them.
                 </p>
-              </div>
-
-              <div className="petContext">
-                <label htmlFor="chatbot-pet-desktop">
-                  Question about
-                </label>
-
-                <div className="petSelectWrap">
-                  <PawPrint
-                    size={17}
-                    aria-hidden="true"
-                  />
-
-                  <select
-                    id="chatbot-pet-desktop"
-                    value={
-                      selectedPetId
-                    }
-                    onChange={(
-                      event
-                    ) =>
-                      setSelectedPetId(
-                        event
-                          .target
-                          .value
-                      )
-                    }
-                    disabled={
-                      petsLoading ||
-                      isTyping
-                    }
-                  >
-                    <option value="">
-                      {petsLoading
-                        ? "Loading pets..."
-                        : "General question"}
-                    </option>
-
-                    {pets.map(
-                      (pet) => (
-                        <option
-                          key={
-                            pet.id
-                          }
-                          value={
-                            pet.id
-                          }
-                        >
-                          {
-                            pet.pet_name
-                          }{" "}
-                          (
-                          {pet.species ||
-                            "Pet"}
-                          )
-                        </option>
-                      )
-                    )}
-                  </select>
-                </div>
-
-                <small>
-                  {petLoadError ||
-                    "Only basic health context is sent; your pet's name and records are excluded."}
-                </small>
               </div>
 
               <div className="shortcutGroup">
@@ -1325,66 +996,6 @@ export default function ChatBot({
             </aside>
 
             <div className="chatPanel">
-              <div className="mobilePetContext">
-                <label htmlFor="chatbot-pet-mobile">
-                  Question about
-                </label>
-
-                <div className="petSelectWrap">
-                  <PawPrint
-                    size={16}
-                    aria-hidden="true"
-                  />
-
-                  <select
-                    id="chatbot-pet-mobile"
-                    value={
-                      selectedPetId
-                    }
-                    onChange={(
-                      event
-                    ) =>
-                      setSelectedPetId(
-                        event
-                          .target
-                          .value
-                      )
-                    }
-                    disabled={
-                      petsLoading ||
-                      isTyping
-                    }
-                  >
-                    <option value="">
-                      {petsLoading
-                        ? "Loading pets..."
-                        : "General question"}
-                    </option>
-
-                    {pets.map(
-                      (pet) => (
-                        <option
-                          key={
-                            pet.id
-                          }
-                          value={
-                            pet.id
-                          }
-                        >
-                          {
-                            pet.pet_name
-                          }{" "}
-                          (
-                          {pet.species ||
-                            "Pet"}
-                          )
-                        </option>
-                      )
-                    )}
-                  </select>
-                </div>
-              </div>
-
               <div
                 className="messageList"
                 ref={
@@ -1485,20 +1096,78 @@ export default function ChatBot({
                           "assistant" &&
                           message.suggestedAction ===
                             "contact_clinic" && (
-                            <Link
-                              className="messageAction"
-                              to="/pet-owner/messages"
-                            >
-                              Contact the
-                              clinic
-
-                              <ArrowRight
+                            <div className="messageAction contactAction">
+                              <Phone
                                 size={
-                                  15
+                                  14
                                 }
                                 aria-hidden="true"
                               />
-                            </Link>
+
+                              Call the
+                              clinic:
+
+                              {CLINIC_INFO.phones.map(
+                                (
+                                  phone,
+                                  index
+                                ) => (
+                                  <React.Fragment
+                                    key={
+                                      phone
+                                    }
+                                  >
+                                    {index >
+                                      0 && (
+                                      <span aria-hidden="true">
+                                        &middot;
+                                      </span>
+                                    )}
+
+                                    <a
+                                      href={`tel:${phone}`}
+                                    >
+                                      {
+                                        phone
+                                      }
+                                    </a>
+                                  </React.Fragment>
+                                )
+                              )}
+                            </div>
+                          )}
+
+                        {message.sender ===
+                          "assistant" &&
+                          message.suggestedAction ===
+                            "clinic_location" && (
+                            <div className="clinicActions">
+                              <a
+                                className="messageAction"
+                                href={
+                                  CLINIC_INFO.mapsUrl
+                                }
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                <MapPin
+                                  size={
+                                    14
+                                  }
+                                  aria-hidden="true"
+                                />
+
+                                Get
+                                directions
+
+                                <span className="srOnly">
+                                  (opens
+                                  Google
+                                  Maps in a
+                                  new tab)
+                                </span>
+                              </a>
+                            </div>
                           )}
 
                         {message.sender ===
@@ -1922,68 +1591,6 @@ export default function ChatBot({
           line-height: 1.55;
         }
 
-        .petContext {
-          display: flex;
-          flex-direction: column;
-          gap: 7px;
-        }
-
-        .petContext label,
-        .mobilePetContext label {
-          color: #5d7c89;
-          font-size: 11px;
-          font-weight: 800;
-          letter-spacing: .06em;
-          text-transform: uppercase;
-        }
-
-        .petSelectWrap {
-          position: relative;
-          display: flex;
-          align-items: center;
-        }
-
-        .petSelectWrap svg {
-          position: absolute;
-          left: 12px;
-          color: #438ba1;
-          pointer-events: none;
-        }
-
-        .petSelectWrap select {
-          width: 100%;
-          height: 43px;
-          padding: 0 34px 0 37px;
-          border: 1px solid #cfe1e6;
-          border-radius: 12px;
-          background: #fff;
-          color: #315767;
-          font: inherit;
-          font-size: 12px;
-          outline: none;
-          cursor: pointer;
-        }
-
-        .petSelectWrap select:focus-visible {
-          border-color: #69adbd;
-          box-shadow: 0 0 0 3px rgba(99,182,197,.15);
-        }
-
-        .petSelectWrap select:disabled {
-          cursor: not-allowed;
-          opacity: .65;
-        }
-
-        .petContext small {
-          color: #7a929c;
-          font-size: 10px;
-          line-height: 1.45;
-        }
-
-        .mobilePetContext {
-          display: none;
-        }
-
         .shortcutGroup {
           display: flex;
           flex-direction: column;
@@ -2273,6 +1880,45 @@ export default function ChatBot({
           border-color: #edbeb9;
         }
 
+        .contactAction {
+          flex-wrap: wrap;
+          color: #315767;
+        }
+
+        .contactAction a {
+          color: #2f758b;
+          text-decoration: underline;
+          text-underline-offset: 2px;
+        }
+
+        .contactAction a:hover {
+          color: #245f73;
+        }
+
+        .contactAction a:focus-visible {
+          outline: 3px solid rgba(67,143,181,.28);
+          outline-offset: 2px;
+          border-radius: 3px;
+        }
+
+        .clinicActions {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 7px;
+        }
+
+        .srOnly {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          padding: 0;
+          margin: -1px;
+          overflow: hidden;
+          clip: rect(0,0,0,0);
+          white-space: nowrap;
+          border: 0;
+        }
+
         .typingRow {
           align-items: center;
         }
@@ -2517,20 +2163,6 @@ export default function ChatBot({
             display: none;
           }
 
-          .mobilePetContext {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            padding: 10px 22px;
-            border-bottom: 1px solid #e5eef1;
-            background: #f9fcfc;
-          }
-
-          .mobilePetContext .petSelectWrap {
-            flex: 1;
-            max-width: 330px;
-          }
-
           .messageContent {
             max-width: min(82%,620px);
           }
@@ -2555,10 +2187,6 @@ export default function ChatBot({
 
           .assistantIdentity h2 {
             font-size: 16px;
-          }
-
-          .mobilePetContext {
-            padding: 9px 15px;
           }
 
           .messageList {
@@ -2599,14 +2227,6 @@ export default function ChatBot({
 
           .assistantStatus {
             font-size: 10.5px;
-          }
-
-          .mobilePetContext label {
-            display: none;
-          }
-
-          .mobilePetContext .petSelectWrap {
-            max-width: none;
           }
 
           .messageBubble {

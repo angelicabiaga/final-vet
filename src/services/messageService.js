@@ -1,4 +1,12 @@
 import { supabase } from "../config/supabaseClient";
+import {
+  VET_MESSAGING_BLOCKED_MESSAGE,
+  assertOwnerCanMessage,
+  assertOwnerCanMessageConversation,
+  filterContactsForOwner,
+  isVetMessagingBlockedError,
+  vetMessagingBlockedError,
+} from "./vetMessagingAccess";
 
 const FALLBACK_CODES = new Set([
   "PGRST200",
@@ -63,8 +71,11 @@ export async function getMessageContacts(profile) {
   const { data, error } = await query;
 
   if (!error) {
-    return (data || []).filter(
-      (item) => String(item.account_status || "").toLowerCase() === "active"
+    return filterContactsForOwner(
+      profile,
+      (data || []).filter(
+        (item) => String(item.account_status || "").toLowerCase() === "active"
+      )
     );
   }
 
@@ -75,7 +86,10 @@ export async function getMessageContacts(profile) {
     "Unable to load messaging contacts"
   );
   if (!roleFilter) return rows;
-  return rows.filter((item) => roleFilter.includes(String(item.role || "").toLowerCase()));
+  return filterContactsForOwner(
+    profile,
+    rows.filter((item) => roleFilter.includes(String(item.role || "").toLowerCase()))
+  );
 }
 
 // Same set of people (in any order) -> same key. Used to treat every
@@ -134,9 +148,8 @@ export async function createConversation(profile, participantIds, subject) {
   );
   if (!ids.length) throw new Error("Choose at least one recipient.");
 
-  const existing = await findExistingConversation(profile, ids);
-  if (existing) return existing;
-
+  // Recipients are checked before reopening an existing thread too, so an
+  // old conversation with a veterinarian can't be reopened this way.
   const roleFilter = allowedContactRoles(profile);
   if (roleFilter) {
     const { data: recipients, error: recipientError } = await supabase
@@ -155,6 +168,10 @@ export async function createConversation(profile, participantIds, subject) {
       throw new Error("Pet owners can only message clinic staff or a veterinarian.");
     }
   }
+  await assertOwnerCanMessage(profile, ids);
+
+  const existing = await findExistingConversation(profile, ids);
+  if (existing) return existing;
 
   const { data: conversation, error: conversationError } = await supabase
     .from("conversations")
@@ -190,6 +207,7 @@ export async function createConversation(profile, participantIds, subject) {
     p_subject: subject?.trim() || "New conversation",
   });
 
+  if (isVetMessagingBlockedError(error)) throw vetMessagingBlockedError();
   if (error) throw readableError("Unable to create conversation", error);
   return data;
 }
@@ -424,6 +442,13 @@ export async function sendMessage(conversationId, profile, body, file) {
     throw sendFailure("You're not part of this conversation, so the message wasn't sent.");
   }
 
+  // Pet owners can only message veterinarians on their confirmed appointments.
+  try {
+    await assertOwnerCanMessageConversation(profile, conversationId);
+  } catch (accessError) {
+    throw sendFailure(accessError.message);
+  }
+
   let attachment = null;
   if (file) {
     try {
@@ -456,6 +481,12 @@ export async function sendMessage(conversationId, profile, body, file) {
     return data;
   }
 
+  // The database refused it on the same grounds; the RPC would too.
+  if (isVetMessagingBlockedError(error)) {
+    await discardAttachment();
+    throw sendFailure(VET_MESSAGING_BLOCKED_MESSAGE);
+  }
+
   console.warn("Normal message insert failed; using RPC fallback:", error);
 
   const { data: rpcData, error: rpcError } = await supabase.rpc(
@@ -472,6 +503,7 @@ export async function sendMessage(conversationId, profile, body, file) {
   if (rpcError || !rpcData) {
     await discardAttachment();
     console.error("Message send failed:", rpcError);
+    if (isVetMessagingBlockedError(rpcError)) throw sendFailure(VET_MESSAGING_BLOCKED_MESSAGE);
     throw sendFailure("The message couldn't be sent. Check your connection and try again.");
   }
   return rpcData;

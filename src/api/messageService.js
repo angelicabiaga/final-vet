@@ -1,4 +1,11 @@
 import { supabase } from "../config/supabaseClient";
+import {
+  assertOwnerCanMessage,
+  assertOwnerCanMessageConversation,
+  filterContactsForOwner,
+  isVetMessagingBlockedError,
+  vetMessagingBlockedError,
+} from "../services/vetMessagingAccess";
 
 const FALLBACK_CODES = new Set(["PGRST200", "PGRST201", "PGRST204", "PGRST205", "42P01", "42703"]);
 
@@ -35,9 +42,13 @@ export async function getMessageContacts(profile) {
     .neq("id", profile.id)
     .order("full_name");
   if (!error) {
-    return (data || []).filter((item) => String(item.account_status || "").toLowerCase() === "active");
+    return filterContactsForOwner(
+      profile,
+      (data || []).filter((item) => String(item.account_status || "").toLowerCase() === "active")
+    );
   }
-  return rpcArray("pawcruz_get_message_contacts", { p_profile_id: profile.id }, "Unable to load messaging contacts");
+  const rows = await rpcArray("pawcruz_get_message_contacts", { p_profile_id: profile.id }, "Unable to load messaging contacts");
+  return filterContactsForOwner(profile, rows);
 }
 
 // Same set of people (in any order) -> same key.
@@ -77,6 +88,10 @@ export async function createConversation(profile, participantIds, subject) {
   const ids = [...new Set((participantIds || []).filter(Boolean))].filter((id) => id !== profile.id);
   if (!ids.length) throw new Error("Choose at least one recipient.");
 
+  // Pet owners can only message veterinarians on their confirmed appointments
+  // (checked before reopening an existing thread, too).
+  await assertOwnerCanMessage(profile, ids);
+
   const existing = await findExistingConversation(profile, ids);
   if (existing) return existing;
 
@@ -102,6 +117,7 @@ export async function createConversation(profile, participantIds, subject) {
     p_participant_ids: ids,
     p_subject: subject?.trim() || "New conversation",
   });
+  if (isVetMessagingBlockedError(error)) throw vetMessagingBlockedError();
   if (error) throw readableError("Unable to create conversation", error);
   return data;
 }
@@ -206,6 +222,7 @@ export async function uploadMessageAttachment(file, profileId) {
 export async function sendMessage(conversationId, profile, body, file) {
   if (!conversationId) throw new Error("Select a conversation first.");
   if (!profile?.id) throw new Error("Your login session is incomplete.");
+  await assertOwnerCanMessageConversation(profile, conversationId);
   let attachment = null;
   if (file) attachment = await uploadMessageAttachment(file, profile.id);
   const payload = {
@@ -217,10 +234,12 @@ export async function sendMessage(conversationId, profile, body, file) {
     await markConversationRead(conversationId, profile.id);
     return data;
   }
+  if (isVetMessagingBlockedError(error)) throw vetMessagingBlockedError();
   const { data: rpcData, error: rpcError } = await supabase.rpc("pawcruz_send_message", {
     p_conversation_id: conversationId, p_sender_id: profile.id, p_body: payload.body,
     p_attachment_url: payload.attachment_url, p_attachment_name: payload.attachment_name,
   });
+  if (isVetMessagingBlockedError(rpcError)) throw vetMessagingBlockedError();
   if (rpcError) throw readableError("Unable to send message", rpcError);
   return rpcData;
 }
