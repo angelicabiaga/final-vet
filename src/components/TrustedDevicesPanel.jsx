@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Laptop, Loader2, MonitorSmartphone, Smartphone, Trash2 } from "lucide-react";
 import { listTrustedDevices, revokeTrustedDevice, TRUSTED_DEVICE_DAYS } from "../services/authService";
 import { displayDeviceName } from "../utils/deviceName";
+import ConfirmDialog from "./ConfirmDialog";
 
 function formatDate(value) {
   if (!value) return "—";
@@ -14,6 +15,7 @@ export default function TrustedDevicesPanel({ profile }) {
   const [devices, setDevices] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [removingId, setRemovingId] = useState("");
+  const [confirmDevice, setConfirmDevice] = useState(null);
 
   const load = useCallback(async () => {
     if (!userId) return;
@@ -29,9 +31,7 @@ export default function TrustedDevicesPanel({ profile }) {
   useEffect(() => { load(); }, [load]);
 
   async function remove(device) {
-    const name = displayDeviceName(device);
-    // eslint-disable-next-line no-alert
-    if (!window.confirm(`Remove "${name}" from your trusted devices? It will need an OTP or approval on its next login.`)) return;
+    setConfirmDevice(null);
     setRemovingId(device.id);
     try {
       await revokeTrustedDevice(userId, device.id);
@@ -70,7 +70,7 @@ export default function TrustedDevicesPanel({ profile }) {
                       Last used {formatDate(device.lastUsedAt || device.createdAt)} · Trusted until {formatDate(device.expiresAt)}
                     </small>
                   </span>
-                  <button type="button" className="tdp-remove" disabled={removingId === device.id} onClick={() => remove(device)} title="Remove trusted device">
+                  <button type="button" className="tdp-remove" disabled={removingId === device.id} onClick={() => setConfirmDevice(device)} title="Remove trusted device">
                     {removingId === device.id ? <Loader2 size={15} className="tdp-spin" /> : <Trash2 size={15} />} Remove
                   </button>
                 </li>
@@ -80,6 +80,14 @@ export default function TrustedDevicesPanel({ profile }) {
         )}
         {loadError && devices?.length > 0 && <p className="tdp-muted">{loadError}</p>}
       </div>
+      <ConfirmDialog
+        open={Boolean(confirmDevice)}
+        title="Remove trusted device?"
+        description={confirmDevice ? `"${displayDeviceName(confirmDevice)}" will need email approval on its next login.` : ""}
+        confirmLabel="Remove"
+        onConfirm={() => confirmDevice && remove(confirmDevice)}
+        onCancel={() => setConfirmDevice(null)}
+      />
       <style>{`
         .tdp-body{padding:18px 26px 22px;display:grid;gap:12px}
         .tdp-intro{margin:0;color:#5f7884;font-size:13.5px;line-height:1.55}

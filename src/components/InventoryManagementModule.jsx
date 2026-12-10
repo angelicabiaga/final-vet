@@ -59,6 +59,7 @@ import InventoryForecastReport from "./InventoryForecastReport";
 import PrintPreviewModal from "./PrintPreviewModal";
 import usePrintPreview from "../hooks/usePrintPreview";
 import { pushToast } from "./GlobalToastCenter";
+import DateInput from "./ui/DateInput";
 
 const EMPTY_ITEM = {
   id: "",
@@ -3124,8 +3125,7 @@ export default function InventoryManagementModule({
                 )}
 
                 <Field label="Date Received" optional>
-                  <input
-                    type="date"
+                  <DateInput
                     value={
                       txForm.dateReceived
                     }
@@ -3141,10 +3141,9 @@ export default function InventoryManagementModule({
                 </Field>
 
                 <Field label="Expiry Date" required error={txFieldErrors.expiryDate}>
-                  <input
+                  <DateInput
                     ref={registerTxFieldRef("expiryDate")}
                     className={invalidClass(txFieldErrors, "expiryDate")}
-                    type="date"
                     required
                     value={
                       txForm.expiryDate
@@ -3463,10 +3462,9 @@ export default function InventoryManagementModule({
                                     />
                                   </Field>
                                   <Field label="Date Received" required error={batchDateError}>
-                                    <input
+                                    <DateInput
                                       ref={batchDateFieldRef}
                                       className={batchDateError ? "field-invalid" : ""}
-                                      type="date"
                                       required
                                       value={batchEditForm.dateReceived}
                                       onChange={(event) => {
@@ -3480,8 +3478,7 @@ export default function InventoryManagementModule({
                                     />
                                   </Field>
                                   <Field label="Expiration Date" optional>
-                                    <input
-                                      type="date"
+                                    <DateInput
                                       value={batchEditForm.expiryDate}
                                       onChange={(event) =>
                                         setBatchEditForm((current) => ({

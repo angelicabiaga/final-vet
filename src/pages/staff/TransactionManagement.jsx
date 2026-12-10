@@ -70,6 +70,7 @@ import {
   voidStalePendingTransactions,
 } from "../../services/transactionService";
 import { pageItems, PAGE_GAP_STYLE } from "../../utils/pagination";
+import DateInput from "../../components/ui/DateInput";
 
 const GCASH_EXPIRY_SECONDS = 5 * 60;
 const PAYMENT_METHODS = ["Cash", "GCash", "Split Payment"];
@@ -724,8 +725,8 @@ function PaymentTransactionHistory({ profile }) {
 
       <div className="history-filters">
         <label className="history-search"><Search size={19} /><input value={filters.search} onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))} placeholder="Search OR#, owner, pet, or cashier" /></label>
-        <label>From<input type="date" value={filters.from} onChange={(event) => setFilters((current) => ({ ...current, from: event.target.value }))} /></label>
-        <label>To<input type="date" value={filters.to} onChange={(event) => setFilters((current) => ({ ...current, to: event.target.value }))} /></label>
+        <label>From<DateInput value={filters.from} onChange={(event) => setFilters((current) => ({ ...current, from: event.target.value }))} /></label>
+        <label>To<DateInput value={filters.to} onChange={(event) => setFilters((current) => ({ ...current, to: event.target.value }))} /></label>
         <label>Payment method<select value={filters.paymentMethod} onChange={(event) => setFilters((current) => ({ ...current, paymentMethod: event.target.value }))}><option value="">All methods</option>{PAYMENT_METHODS.map((method) => <option key={method}>{method}</option>)}</select></label>
         <label>Status<select value={filters.paymentStatus} onChange={(event) => setFilters((current) => ({ ...current, paymentStatus: event.target.value }))}>{PAYMENT_STATUSES.map((status) => <option key={status} value={status}>{status || "All statuses"}</option>)}</select></label>
       </div>

@@ -11,6 +11,7 @@ import ClinicCoverageBoard from "../../components/ClinicCoverageBoard";
 import { drName, formatDayLabel } from "../../components/VetLeaveImpact";
 import { addDays, daysBetween, shortDate, weekStartOf } from "../../components/WeekPager";
 import { subscribeToLeaveChanges } from "../../services/vetLeaveService";
+import DateInput from "../../components/ui/DateInput";
 
 // The vet works every day of the created period; days off are leave.
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
@@ -233,12 +234,12 @@ export default function VeterinarianScheduleManagement({ profile }) {
           {sf.period === "range" && (
             <div className="two">
               <label>From<span className="required-mark"> *</span>
-                <input ref={el => { sfRefs.startDate = el; }} className={invalidClass(sfErrors, "startDate")} type="date" min={today} value={sf.startDate}
+                <DateInput ref={el => { sfRefs.startDate = el; }} className={invalidClass(sfErrors, "startDate")} min={today} value={sf.startDate}
                   onChange={event => { const value = event.target.value; setSf({ ...sf, startDate: value, endDate: sf.endDate && sf.endDate >= value ? sf.endDate : value }); if (sfErrors.startDate) setSfErrors({ ...sfErrors, startDate: "" }); }} />
                 {sfErrors.startDate && <span className="field-error-text">{sfErrors.startDate}</span>}
               </label>
               <label>To<span className="required-mark"> *</span>
-                <input ref={el => { sfRefs.endDate = el; }} className={invalidClass(sfErrors, "endDate")} type="date" min={sf.startDate || today} max={sf.startDate ? addDays(sf.startDate, 92) : undefined} value={sf.endDate}
+                <DateInput ref={el => { sfRefs.endDate = el; }} className={invalidClass(sfErrors, "endDate")} min={sf.startDate || today} max={sf.startDate ? addDays(sf.startDate, 92) : undefined} value={sf.endDate}
                   onChange={event => { setSf({ ...sf, endDate: event.target.value }); if (sfErrors.endDate) setSfErrors({ ...sfErrors, endDate: "" }); }} />
                 {sfErrors.endDate && <span className="field-error-text">{sfErrors.endDate}</span>}
               </label>
@@ -274,7 +275,7 @@ export default function VeterinarianScheduleManagement({ profile }) {
             {afErrors.veterinarianId && <span className="field-error-text">{afErrors.veterinarianId}</span>}
           </label>
           <label>Schedule Date<span className="required-mark"> *</span>
-            <input ref={el => { afRefs.scheduleDate = el; }} className={invalidClass(afErrors, "scheduleDate")} min={today} type="date" value={af.scheduleDate} onChange={event => { setAf({ ...af, scheduleDate: event.target.value }); if (afErrors.scheduleDate) setAfErrors({ ...afErrors, scheduleDate: "" }); }} />
+            <DateInput ref={el => { afRefs.scheduleDate = el; }} className={invalidClass(afErrors, "scheduleDate")} min={today} value={af.scheduleDate} onChange={event => { setAf({ ...af, scheduleDate: event.target.value }); if (afErrors.scheduleDate) setAfErrors({ ...afErrors, scheduleDate: "" }); }} />
             {afErrors.scheduleDate && <span className="field-error-text">{afErrors.scheduleDate}</span>}
           </label>
           <div className="two">

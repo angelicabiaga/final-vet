@@ -16,6 +16,7 @@ import { formatPetAge } from "../utils/timeFormat";
 import { SPECIES_GROUPS, SEX_OPTIONS, BREEDS_BY_SPECIES, COLORS_BY_SPECIES } from "../constants/petOptions";
 import { pushToast } from "./GlobalToastCenter";
 import { blockNonNumericKeys, sanitizeDecimalInput } from "../utils/numberInput";
+import DateInput from "./ui/DateInput";
 
 // Same field set as the Animal Patients "Register Pet" form (species/breed/
 // color each support a curated dropdown with an "Other" free-text
@@ -856,7 +857,7 @@ export default function AppointmentForm({ profile, mode = "owner", guestOwner = 
         </label>
 
         <div className="two-cols">
-          <label>Appointment Date<span className="required-mark"> *</span><input ref={appointmentDateFieldRef} className={invalidClass(fieldErrors, "appointmentDate")} type="date" name="appointmentDate" min={todayLocal()} value={form.appointmentDate} onChange={event => updateForm({ appointmentDate: event.target.value })} required disabled={needsPetFirst} />{fieldErrors.appointmentDate && <span className="field-error-text">{fieldErrors.appointmentDate}</span>}</label>
+          <label>Appointment Date<span className="required-mark"> *</span><DateInput ref={appointmentDateFieldRef} className={invalidClass(fieldErrors, "appointmentDate")} name="appointmentDate" min={todayLocal()} value={form.appointmentDate} onChange={event => updateForm({ appointmentDate: event.target.value })} required disabled={needsPetFirst} />{fieldErrors.appointmentDate && <span className="field-error-text">{fieldErrors.appointmentDate}</span>}</label>
           <label>Available Time<span className="required-mark"> *</span><select ref={startTimeFieldRef} className={invalidClass(fieldErrors, "startTime")} value={form.startTime} onChange={event => updateForm({ startTime: event.target.value })} required disabled={needsPetFirst || availabilityLoading || !availableTimes.length}>
             <option value="">{needsPetFirst ? "Add a pet first" : availabilityLoading ? "Loading…" : availableTimes.length ? "Select time" : dateUnscheduled ? "Schedule not open yet" : "No available slots"}</option>
             {availableTimes.map(slot => <option key={slot} value={slot}>{formatTime(slot)}</option>)}
@@ -987,7 +988,7 @@ export default function AppointmentForm({ profile, mode = "owner", guestOwner = 
               </div>
 
               <div className="two-cols">
-                <label>Date of Birth<span className="optional-mark"> (Optional)</span><input type="date" max={todayLocal()} value={petModalForm.dateOfBirth} onChange={event => setPetModalForm(value => ({ ...value, dateOfBirth: event.target.value }))} /></label>
+                <label>Date of Birth<span className="optional-mark"> (Optional)</span><DateInput max={todayLocal()} value={petModalForm.dateOfBirth} onChange={event => setPetModalForm(value => ({ ...value, dateOfBirth: event.target.value }))} /></label>
                 <label>Age<input value={formatPetAge(petModalForm.dateOfBirth) || ""} placeholder="Fills in from date of birth" disabled /></label>
               </div>
 

@@ -11,6 +11,7 @@ import {
   getActivityLogsForReport,
 } from "../services/activityLogService";
 import { MANILA_TIME_ZONE, formatDateLong, formatDateTime12h } from "../utils/timeFormat";
+import DateInput from "./ui/DateInput";
 
 // Admin dashboard panel: every saved activity log (logins, account changes,
 // verifications, leave requests...), searchable and filterable, with a
@@ -253,11 +254,11 @@ export default function ActivityLogPanel({ reloadSignal }) {
         </label>
         <label className="alp-field">
           <span>From</span>
-          <input type="date" value={query.from} max={query.to || undefined} onChange={updateFilter("from")} />
+          <DateInput value={query.from} max={query.to || undefined} onChange={updateFilter("from")} />
         </label>
         <label className="alp-field">
           <span>To</span>
-          <input type="date" value={query.to} min={query.from || undefined} onChange={updateFilter("to")} />
+          <DateInput value={query.to} min={query.from || undefined} onChange={updateFilter("to")} />
         </label>
         {hasFilters && <button type="button" className="alp-clear" onClick={clearFilters}>Clear filters</button>}
         <div className="alp-actions">

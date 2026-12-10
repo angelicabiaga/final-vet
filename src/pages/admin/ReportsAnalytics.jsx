@@ -24,6 +24,7 @@ import pawLogo from "../../assets/reference/paw.png";
 import PrintPreviewModal from "../../components/PrintPreviewModal";
 import usePrintPreview from "../../hooks/usePrintPreview";
 import { pushToast } from "../../components/GlobalToastCenter";
+import DateInput from "../../components/ui/DateInput";
 
 const REPORT_STATUSES = ["Confirmed", "Completed", "Cancelled"];
 const pad2 = (value) => String(value).padStart(2, "0");
@@ -362,8 +363,8 @@ export default function ReportsAnalytics({ profile }) {
     {filterProblem && <div key={filterProblem.key} className="error" data-toast-title="Invalid report filters">{filterProblem.message}</div>}
 
     <div className="filters">
-      <label>From<input type="date" className={invalidField("from")} max={localToday()} value={filters.from} onChange={(event) => setFilters((current) => ({ ...current, from: event.target.value }))} /></label>
-      <label>To<input type="date" className={invalidField("to")} max={localToday()} value={filters.to} onChange={(event) => setFilters((current) => ({ ...current, to: event.target.value }))} /></label>
+      <label>From<DateInput className={invalidField("from")} max={localToday()} value={filters.from} onChange={(event) => setFilters((current) => ({ ...current, from: event.target.value }))} /></label>
+      <label>To<DateInput className={invalidField("to")} max={localToday()} value={filters.to} onChange={(event) => setFilters((current) => ({ ...current, to: event.target.value }))} /></label>
       <label>Veterinarian<select className={invalidField("veterinarianId")} value={filters.veterinarianId} onChange={(event) => setFilters((current) => ({ ...current, veterinarianId: event.target.value }))}><option value="">All veterinarians</option>{veterinarians.map((veterinarian) => <option key={veterinarian.id} value={veterinarian.id}>{veterinarian.full_name}</option>)}</select></label>
       <label>Appointment status<select className={invalidField("status")} value={filters.status} onChange={(event) => setFilters((current) => ({ ...current, status: event.target.value }))}><option value="">All statuses</option>{REPORT_STATUSES.map((status) => <option key={status}>{status}</option>)}</select></label>
       <div className="presets">

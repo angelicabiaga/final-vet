@@ -6,6 +6,7 @@ import { drName, formatDayLabel } from "./VetLeaveImpact";
 import DoctorTimeFields from "./DoctorTimeFields";
 import { todayLocal } from "../services/appointmentService";
 import { formatTime12h } from "../utils/timeFormat";
+import DateInput from "./ui/DateInput";
 
 const pad = value => String(value).padStart(2, "0");
 function nowHHMM() {
@@ -93,7 +94,7 @@ export default function DoctorOfferNotice({ offer, profile, onDone }) {
       ) : (
         <div className="don-reschedule">
           <label>Date
-            <input type="date" min={today} value={date} onChange={event => setDate(event.target.value)} />
+            <DateInput min={today} value={date} onChange={event => setDate(event.target.value)} />
           </label>
           <DoctorTimeFields key={date} slots={slots} value={choice} onChange={setChoice} />
           <div className="don-actions">

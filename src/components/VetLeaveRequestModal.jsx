@@ -3,6 +3,7 @@ import { CalendarPlus, Siren, X } from "lucide-react";
 import { EMERGENCY_TYPES, LEAVE_TYPES, getLeaveImpact, getScheduleOverview, staffFileLeave, submitLeaveRequest } from "../services/vetLeaveService";
 import { formatTime12h } from "../utils/timeFormat";
 import VetLeaveImpact, { drName, formatHours } from "./VetLeaveImpact";
+import DateInput from "./ui/DateInput";
 
 const REASON_LIMIT = 500;
 const pad = value => String(value).padStart(2, "0");
@@ -318,7 +319,7 @@ export default function VetLeaveRequestModal({ profile, mode = "Leave", today, i
             <>
               <div className="vlm-two">
                 <label className="vlm-field">First day
-                  <input type="date" className={invalid("dates")} min={earliestLeaveDate} value={startDate} onChange={event => {
+                  <DateInput className={invalid("dates")} min={earliestLeaveDate} value={startDate} onChange={event => {
                     const value = event.target.value;
                     setStartDate(value);
                     setNotice(null);
@@ -326,7 +327,7 @@ export default function VetLeaveRequestModal({ profile, mode = "Leave", today, i
                   }} />
                 </label>
                 <label className="vlm-field">Last day
-                  <input type="date" min={startDate || earliestLeaveDate} max={startDate ? addDays(startDate, 30) : undefined} value={endDate} className={invalid("dates")} onChange={event => { setEndDate(event.target.value); setNotice(null); }} />
+                  <DateInput min={startDate || earliestLeaveDate} max={startDate ? addDays(startDate, 30) : undefined} value={endDate} className={invalid("dates")} onChange={event => { setEndDate(event.target.value); setNotice(null); }} />
                 </label>
               </div>
               <fieldset className="vlm-choices">

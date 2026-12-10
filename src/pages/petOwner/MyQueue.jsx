@@ -10,6 +10,7 @@ import { getMyDoctorOffers, getQueueDoctorAlerts, getQueueVisitRescheduleOptions
 import { subscribeToLeaveChanges } from "../../services/vetLeaveService";
 import { formatTime, todayLocal } from "../../services/appointmentService";
 import { formatClockTime, formatTime12h } from "../../utils/timeFormat";
+import DateInput from "../../components/ui/DateInput";
 
 // A booked-ahead appointment keeps its reserved time as `original_appointment_time`;
 // a walk-in never had one, so it falls back to when Staff actually checked them in.
@@ -75,7 +76,7 @@ function QueueSelfService({ entry, profile, petNames, onDone }) {
         <div className="mq-rebook">
           <h4><CalendarClock size={17} /> Rebook {petNames || "your visit"}</h4>
           <label>Date
-            <input type="date" min={todayLocal()} value={date} onChange={event => setDate(event.target.value)} />
+            <DateInput min={todayLocal()} value={date} onChange={event => setDate(event.target.value)} />
           </label>
           <DoctorTimeFields key={date} slots={slots} value={choice} onChange={setChoice} />
           <div className="mq-self-actions">

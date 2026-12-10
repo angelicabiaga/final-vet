@@ -65,6 +65,7 @@ import usePrintPreview from "../hooks/usePrintPreview";
 import { pushToast } from "./GlobalToastCenter";
 import { pageItems, PAGE_GAP_STYLE } from "../utils/pagination";
 import { blockNonNumericKeys, sanitizeDecimalInput } from "../utils/numberInput";
+import DateInput from "./ui/DateInput";
 
 function money(value) {
   return Number(value || 0).toLocaleString("en-PH", { style: "currency", currency: "PHP" });
@@ -1610,11 +1611,10 @@ export default function PetManagementModule({
                       <span className="required-mark"> *</span>
                     </span>
 
-                    <input
+                    <DateInput
                       ref={registerPetFieldRef("dateOfBirth")}
                       className={invalidClass(fieldErrors, "dateOfBirth")}
                       required
-                      type="date"
                       max={new Date()
                         .toISOString()
                         .slice(0, 10)}

@@ -62,6 +62,7 @@ import usePrintPreview from "../hooks/usePrintPreview";
 import { completeQueueEntry, markConsultationReadyForBilling } from "../services/queueService";
 import { getPrescriptionsForConsultation } from "../services/billingService";
 import { blockNonNumericKeys, sanitizeDecimalInput } from "../utils/numberInput";
+import DateInput from "./ui/DateInput";
 
 const blank = {
   id: "",
@@ -2136,8 +2137,7 @@ export default function MedicalRecordsModule({
               <label>
                 Consultation Date<span className="required-mark"> *</span>
 
-                <input
-                  type="date"
+                <DateInput
                   required
                   disabled={!!queueContext}
                   value={
@@ -2785,8 +2785,7 @@ export default function MedicalRecordsModule({
 
                 {form.parasiteTreatments.map((row, index) => (
                   <div className="row-grid two" key={index}>
-                    <input
-                      type="date"
+                    <DateInput
                       className={healthInvalid(`parasite.${index}.date`)}
                       value={row.date}
                       onChange={(e) =>
@@ -2850,8 +2849,7 @@ export default function MedicalRecordsModule({
 
                 {form.heartwormTests.map((row, index) => (
                   <div className="row-grid two" key={index}>
-                    <input
-                      type="date"
+                    <DateInput
                       className={healthInvalid(`heartworm.${index}.date`)}
                       value={row.date}
                       onChange={(e) =>
@@ -2931,8 +2929,7 @@ export default function MedicalRecordsModule({
                     <div className="row-grid three">
                       <label className="mini">
                         <span>Date<span className="required-mark"> *</span></span>
-                        <input
-                          type="date"
+                        <DateInput
                           className={healthInvalid(`vaccination.${index}.date`)}
                           value={row.date}
                           onChange={(e) =>
@@ -3173,8 +3170,7 @@ export default function MedicalRecordsModule({
               <label>
                 <span>Follow-up Date<span className="required-mark"> *</span></span>
 
-                <input
-                  type="date"
+                <DateInput
                   className={healthInvalid("followUpDate")}
                   value={
                     form.followUpDate

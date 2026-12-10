@@ -5,6 +5,8 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import RoleRoute from "./components/RoleRoute";
 import LoadingSpinner from "./components/LoadingSpinner";
 import GlobalToastCenter from "./components/GlobalToastCenter";
+import SelectEnhancer, { FormControlStyles } from "./components/ui/SelectEnhancer";
+import TooltipEnhancer from "./components/ui/TooltipEnhancer";
 import LandingPage from "./pages/public/LandingPage";
 import Login from "./pages/public/Login";
 import Register from "./pages/public/Register";
@@ -88,6 +90,9 @@ export default function App() {
   return (
     <>
       <GlobalToastCenter />
+      <FormControlStyles />
+      <SelectEnhancer />
+      <TooltipEnhancer />
       <Suspense fallback={<LoadingSpinner />}>
       <Routes>
         <Route path="/" element={<LandingPage />} />
