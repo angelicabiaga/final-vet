@@ -396,7 +396,7 @@ const StaffInventory = ({ navigation, route }) => {
     }
 
     if (!isValidDateInput(expirationDate)) {
-      setEditorError('Expiration date must use YYYY-MM-DD.');
+      setEditorError('Expiry date must use YYYY-MM-DD.');
       return;
     }
 
@@ -510,7 +510,7 @@ const StaffInventory = ({ navigation, route }) => {
     );
 
     return [
-      { key: 'total', label: 'Total Products', value: counts.totalProducts, color: '#2d7fb3' },
+      { key: 'total', label: 'Inventory Items', value: counts.totalProducts, color: '#2d7fb3' },
       { key: 'in-stock', label: 'In Stock', value: counts.inStock, color: '#1d7a4d' },
       { key: 'low', label: 'Low Stock', value: counts.lowStock, color: '#c78632' },
       { key: 'out', label: 'Out of Stock', value: counts.outOfStock, color: '#b54234' },
@@ -856,7 +856,7 @@ const StaffInventory = ({ navigation, route }) => {
 
                       <View style={styles.itemMetaRow}>
                         <View style={styles.itemMetaCard}>
-                          <Text style={styles.itemMetaLabel}>Qty</Text>
+                          <Text style={styles.itemMetaLabel}>Quantity</Text>
                           <Text style={styles.itemMetaValue}>
                             {item.stockQuantity} {item.unit}
                           </Text>
@@ -948,7 +948,7 @@ const StaffInventory = ({ navigation, route }) => {
 
                     <View style={styles.modalInfoGrid}>
                       <View style={styles.modalInfoCard}>
-                        <Text style={styles.modalInfoLabel}>Qty</Text>
+                        <Text style={styles.modalInfoLabel}>Quantity</Text>
                         <Text style={styles.modalInfoValue}>
                           {viewedItem.stockQuantity} {viewedItem.unit}
                         </Text>
@@ -1057,7 +1057,7 @@ const StaffInventory = ({ navigation, route }) => {
 
                   <View style={styles.editorFieldRow}>
                     <View style={styles.editorHalfField}>
-                      <Text style={styles.editorLabel}>Stock Qty</Text>
+                      <Text style={styles.editorLabel}>Quantity</Text>
                       <TextInput
                         value={editorForm.stockQuantity}
                         onChangeText={(value) => handleEditorFieldChange('stockQuantity', value.replace(/[^0-9]/g, ''))}
@@ -1080,7 +1080,7 @@ const StaffInventory = ({ navigation, route }) => {
                     </View>
                   </View>
 
-                  <Text style={styles.editorLabel}>Expiration Date</Text>
+                  <Text style={styles.editorLabel}>Expiry Date</Text>
                   <TextInput
                     value={editorForm.expirationDate}
                     onChangeText={(value) => handleEditorFieldChange('expirationDate', value)}

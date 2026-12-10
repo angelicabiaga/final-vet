@@ -179,8 +179,18 @@ function buildPreviewUnitCode(sku, batchNumber, sequence) {
   return `${skuPart}-${batchPart}-${String(sequence).padStart(3, "0")}`;
 }
 
+// The database import (pawcruz_import_inventory_csv) still reports the old
+// "SKU" wording; show it with the current "Asset Code" term instead.
+function importStatusLabel(status) {
+  return status === "Duplicate SKU – Conflict" ? "Duplicate Asset Code – Conflict" : status;
+}
+
+function importMessageLabel(message) {
+  return String(message || "").replace(/^SKU "/, 'Asset code "');
+}
+
 function importStatusBadgeClass(status) {
-  switch (status) {
+  switch (importStatusLabel(status)) {
     case "New Item":
     case "New Item – Imported":
       return "new-item";
@@ -190,7 +200,7 @@ function importStatusBadgeClass(status) {
     case "Duplicate Item – Skipped":
     case "Duplicate Batch – Skipped":
       return "inactive";
-    case "Duplicate SKU – Conflict":
+    case "Duplicate Asset Code – Conflict":
     case "Invalid Row":
       return "out-of-stock";
     default:
@@ -849,6 +859,7 @@ export default function InventoryManagementModule({
       ...item,
       quantity: String(item.quantity),
       unit_price: String(item.unit_price),
+      ...("unit_cost" in item ? { unit_cost: item.unit_cost == null ? "" : String(item.unit_cost) } : {}),
       reorder_level: String(item.reorder_level),
       expiry_date: item.expiry_date || "",
     });
@@ -893,7 +904,7 @@ export default function InventoryManagementModule({
     if (!unitIdPreview.length) {
       setNotice({
         type: "error",
-        text: "Enter a valid quantity to preview unit IDs.",
+        text: "Enter a valid quantity to preview item IDs.",
       });
       return;
     }
@@ -1688,7 +1699,7 @@ export default function InventoryManagementModule({
       return;
     }
 
-    const fieldsToCheck = ["item_name", "sku", "category", "unit", "unit_price"];
+    const fieldsToCheck = ["item_name", "sku", "category", "unit", "unit_cost", "unit_price"];
     const errors = {};
     const allFieldRefs = {};
 
@@ -1715,11 +1726,12 @@ export default function InventoryManagementModule({
     if (itemForm.id && editingOriginalItem) {
       const unchanged =
         itemForm.item_name.trim() === (editingOriginalItem.item_name || "") &&
-        Number(itemForm.unit_price) === Number(editingOriginalItem.unit_price || 0);
+        Number(itemForm.unit_price) === Number(editingOriginalItem.unit_price || 0) &&
+        String(itemForm.unit_cost ?? "").trim() === (editingOriginalItem.unit_cost == null ? "" : String(editingOriginalItem.unit_cost));
 
       // Nothing to save: warn and keep the form open for editing.
       if (unchanged) {
-        pushToast("You haven't changed the item name or price per unit yet.", "warning", "No changes to save");
+        pushToast("You haven't changed the item name, unit cost, or selling price yet.", "warning", "No changes to save");
         return;
       }
     }
@@ -1794,7 +1806,7 @@ export default function InventoryManagementModule({
       setNotice({
         type: "success",
         text: createsBatch
-          ? "Stock transaction recorded successfully. Unique Unit IDs were generated automatically."
+          ? "Stock transaction recorded successfully. Item IDs were generated automatically."
           : "Stock transaction recorded successfully.",
       });
 
@@ -1934,7 +1946,7 @@ export default function InventoryManagementModule({
 
           <input
             value={filters.search}
-            placeholder="Search item, SKU, or supplier"
+            placeholder="Search item, asset code, or supplier"
             onChange={(e) =>
               setFilters({
                 ...filters,
@@ -2114,7 +2126,7 @@ export default function InventoryManagementModule({
                   <th>Item</th>
                   <th>Category</th>
                   <th>Stock</th>
-                  <th>Price</th>
+                  <th>Selling Price</th>
                   <th>Status</th>
                   <th>Actions</th>
                 </tr>
@@ -2180,8 +2192,9 @@ export default function InventoryManagementModule({
                       </td>
 
                       <td>
-                        {money(
-                          item.unit_price
+                        <strong>{money(item.unit_price)}</strong>
+                        {item.unit_cost != null && (
+                          <small>Unit cost {money(item.unit_cost)}</small>
                         )}
                       </td>
 
@@ -2415,7 +2428,7 @@ export default function InventoryManagementModule({
 
             {itemForm.id && (
               <div className="wide field-lock-note">
-                Only the item name and price per unit can be edited here.
+                Only the item name, unit cost, and selling price can be edited here.
                 The other details are locked to keep stock and batch records
                 accurate — use Stock to record incoming/outgoing quantity or
                 Batch Records to update expiry or batch details.
@@ -2441,7 +2454,7 @@ export default function InventoryManagementModule({
               </div>
             )}
 
-            <Field label="Item Code (SKU)" required error={itemFieldErrors.sku}>
+            <Field label="Asset Code" required error={itemFieldErrors.sku}>
               <input
                 ref={registerItemFieldRef("sku")}
                 className={invalidClass(itemFieldErrors, "sku")}
@@ -2451,11 +2464,11 @@ export default function InventoryManagementModule({
                 required
                 disabled
                 readOnly
-                placeholder="Fills in automatically once you pick a product category"
+                placeholder="Fills in automatically once you pick a category"
               />
             </Field>
 
-            <Field label="Product Category" required error={itemForm.category !== "Others" ? itemFieldErrors.category : ""}>
+            <Field label="Category" required error={itemForm.category !== "Others" ? itemFieldErrors.category : ""}>
               <select
                 ref={registerItemFieldRef("category")}
                 className={invalidClass(itemFieldErrors, "category")}
@@ -2488,7 +2501,7 @@ export default function InventoryManagementModule({
                   }
                 }}
               >
-                <option value="">Select product category</option>
+                <option value="">Select category</option>
                 {PRODUCT_CATEGORIES.map((category) => (
                   <option key={category} value={category}>
                     {category}
@@ -2565,7 +2578,26 @@ export default function InventoryManagementModule({
               </div>
             )}
 
-            <Field label="Price per Unit (₱)" required error={itemFieldErrors.unit_price}>
+            <Field label="Unit Cost (₱)" optional error={itemFieldErrors.unit_cost}>
+              <input
+                ref={registerItemFieldRef("unit_cost")}
+                className={invalidClass(itemFieldErrors, "unit_cost")}
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="Optional"
+                value={itemForm.unit_cost ?? ""}
+                onChange={(e) => {
+                  setItemForm({ ...itemForm, unit_cost: e.target.value });
+                  if (itemFieldErrors.unit_cost) {
+                    setItemFieldErrors((current) => ({ ...current, unit_cost: validateItemField("unit_cost", e.target.value, itemForm) }));
+                  }
+                }}
+              />
+              <small className="price-hint">What the clinic paid the supplier for one unit. Pet owners never see this.</small>
+            </Field>
+
+            <Field label="Selling Price (₱)" required error={itemFieldErrors.unit_price}>
               <input
                 ref={registerItemFieldRef("unit_price")}
                 className={invalidClass(itemFieldErrors, "unit_price")}
@@ -2588,6 +2620,17 @@ export default function InventoryManagementModule({
                   }
                 }}
               />
+              {(() => {
+                const cost = String(itemForm.unit_cost ?? "").trim();
+                const price = String(itemForm.unit_price ?? "").trim();
+                if (!cost || !price || !Number.isFinite(Number(cost)) || !Number.isFinite(Number(price))) {
+                  return <small className="price-hint">What the pet owner is charged for one unit.</small>;
+                }
+                const profit = Number(price) - Number(cost);
+                return profit < 0
+                  ? <small className="price-hint loss">Selling price is {money(Math.abs(profit))} lower than the unit cost.</small>
+                  : <small className="price-hint">Profit per unit: {money(profit)}</small>;
+              })()}
             </Field>
 
             <Field label="Low-Stock Alert Level" optional>
@@ -2681,7 +2724,7 @@ export default function InventoryManagementModule({
           <div className="import-panel">
             <p className="forecast-note">
               Upload a CSV file to add multiple items at once. Each
-              row needs at least Item Name, SKU, Category, Unit, and
+              row needs at least Item Name, Asset Code, Category, Unit, and
               Expiry Date — the same fields required when adding an
               item manually. Any starting quantity in the file is
               recorded as an initial Stock In transaction.
@@ -2730,9 +2773,9 @@ export default function InventoryManagementModule({
                         <tr>
                           <th>Row</th>
                           <th>Item Name</th>
-                          <th>SKU</th>
+                          <th>Asset Code</th>
                           <th>Category</th>
-                          <th>Qty</th>
+                          <th>Quantity</th>
                           <th>Expiry Date</th>
                           <th>Status</th>
                           <th>Details</th>
@@ -2870,10 +2913,10 @@ export default function InventoryManagementModule({
                               <span
                                 className={`badge ${importStatusBadgeClass(result.status)}`}
                               >
-                                {result.status}
+                                {importStatusLabel(result.status)}
                               </span>
                             </td>
-                            <td>{result.message}</td>
+                            <td>{importMessageLabel(result.message)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -2939,7 +2982,7 @@ export default function InventoryManagementModule({
 
       {unitModalOpen && (
         <Modal
-          title={`Unique Unit IDs (${unitIdPreview.length})`}
+          title={`Item IDs (${unitIdPreview.length})`}
           close={() => setUnitModalOpen(false)}
           large
           elevated
@@ -2955,7 +2998,7 @@ export default function InventoryManagementModule({
               <thead>
                 <tr>
                   <th>#</th>
-                  <th>Unique Unit ID (preview)</th>
+                  <th>Item ID (preview)</th>
                 </tr>
               </thead>
               <tbody>
@@ -3018,7 +3061,7 @@ export default function InventoryManagementModule({
               </div>
             )}
 
-            <Field label="Transaction type">
+            <Field label="Transaction Type">
               <select
                 value={
                   txForm.transactionType
@@ -3106,7 +3149,7 @@ export default function InventoryManagementModule({
             ) && (
               <>
                 {txForm.isBatchEntry && (
-                  <Field label="Batch/Lot Number" optional>
+                  <Field label="Batch Number" optional>
                     <input
                       value={
                         txForm.batchNumber
@@ -3166,17 +3209,17 @@ export default function InventoryManagementModule({
                       className="secondary"
                       onClick={openUnitPreviewModal}
                     >
-                      Preview Unit IDs
+                      Preview Item IDs
                     </button>
                     {unitIdPreview.length > 0 && (
                       <span className="unit-entry-status">
-                        {unitIdPreview.length} unique unit ID(s) will be
+                        {unitIdPreview.length} item ID(s) will be
                         generated automatically
                       </span>
                     )}
                   </div>
                 ) : (
-                  <Field label="Unique Unit ID" wide>
+                  <Field label="Item ID" wide>
                     <input
                       readOnly
                       tabIndex={-1}
@@ -3429,9 +3472,9 @@ export default function InventoryManagementModule({
                         <th>Priority</th>
                         <th>Batch Number</th>
                         <th>Date Received</th>
-                        <th>Expiration</th>
-                        <th>Original Qty</th>
-                        <th>Remaining</th>
+                        <th>Expiry Date</th>
+                        <th>Quantity Received</th>
+                        <th>Quantity Remaining</th>
                         <th>Status</th>
                         <th>Actions</th>
                       </tr>
@@ -3477,7 +3520,7 @@ export default function InventoryManagementModule({
                                       }}
                                     />
                                   </Field>
-                                  <Field label="Expiration Date" optional>
+                                  <Field label="Expiry Date" optional>
                                     <DateInput
                                       value={batchEditForm.expiryDate}
                                       onChange={(event) =>
@@ -3523,7 +3566,7 @@ export default function InventoryManagementModule({
                                 type="button"
                                 className="batch-number-link"
                                 onClick={() => openUnits(batch)}
-                                title="View this batch's individual unit records"
+                                title="View this batch's item IDs"
                               >
                                 {batch.batch_number || "—"}
                               </button>
@@ -3634,7 +3677,7 @@ export default function InventoryManagementModule({
 
       {viewingUnitsBatch && (
         <Modal
-          title={`Individual Units: Batch ${viewingUnitsBatch.batch_number || "—"}`}
+          title={`Item IDs: Batch ${viewingUnitsBatch.batch_number || "—"}`}
           close={() => setViewingUnitsBatch(null)}
           large
         >
@@ -3642,23 +3685,23 @@ export default function InventoryManagementModule({
 
           {!unitsLoading && unitRows.length > 0 && (
             <div className="batch-total-row">
-              <span>Total unit records in this batch</span>
+              <span>Total item IDs in this batch</span>
               <strong>{unitRows.length}</strong>
             </div>
           )}
 
           {unitsLoading ? (
-            <div className="empty">Loading unit records…</div>
+            <div className="empty">Loading item IDs…</div>
           ) : unitRows.length === 0 ? (
-            <div className="empty">No individual unit records for this batch yet.</div>
+            <div className="empty">No item IDs for this batch yet.</div>
           ) : (
             <div className="table-wrap">
               <table className="batch-table">
                 <thead>
                   <tr>
-                    <th>Unique Unit ID</th>
+                    <th>Item ID</th>
                     <th>Batch Number</th>
-                    <th>Expiration Date</th>
+                    <th>Expiry Date</th>
                     <th>Status</th>
                   </tr>
                 </thead>
@@ -4361,9 +4404,9 @@ export default function InventoryManagementModule({
         }
 
         /* Batch Records only (Modal's extraWide prop) -- the batch table's
-           Priority/Batch Number/Date Received/Expiration/Original Qty/
-           Remaining/Status/Actions columns need more room than the other
-           "large" modals (Import, History, Forecast, Unit IDs) ever do, so
+           Priority/Batch Number/Date Received/Expiry Date/Quantity Received/
+           Quantity Remaining/Status/Actions columns need more room than the other
+           "large" modals (Import, History, Forecast, Item IDs) ever do, so
            this is scoped to its own class rather than widening .large
            itself and affecting those unrelated modals. Every descendant
            rule below (.modal-head, .batch-archived-toggle, .batch-mini-stat,
@@ -4512,6 +4555,18 @@ export default function InventoryManagementModule({
           font-size: 12.5px;
           color: #7c8f99;
           font-style: italic;
+        }
+
+        .price-hint {
+          display: block;
+          margin-top: 4px;
+          font-size: 12px;
+          color: #6b8290;
+        }
+
+        .price-hint.loss {
+          color: #b54234;
+          font-weight: 600;
         }
 
         .field-lock-note {
@@ -5366,18 +5421,23 @@ function validateItemField(name, value, itemForm) {
     case "item_name":
       return String(value || "").trim() ? "" : "Item name is required.";
     case "sku":
-      return String(value || "").trim() ? "" : "Item code (SKU) is required.";
+      return String(value || "").trim() ? "" : "Asset code is required.";
     case "category": {
-      if (!String(value || "").trim()) return "Please select a product category.";
-      if (value === "Others" && !String(itemForm.custom_category || "").trim()) return "Please type the product category.";
+      if (!String(value || "").trim()) return "Please select a category.";
+      if (value === "Others" && !String(itemForm.custom_category || "").trim()) return "Please type the category.";
       return "";
     }
     case "unit":
       return String(value || "").trim() ? "" : "Unit of measure is required.";
     case "unit_price": {
       const trimmed = String(value ?? "").trim();
-      if (!trimmed) return "Price per unit is required.";
+      if (!trimmed) return "Selling price is required.";
       return Number.isFinite(Number(trimmed)) && Number(trimmed) >= 0 ? "" : "Enter a valid price of 0 or greater.";
+    }
+    case "unit_cost": {
+      const trimmed = String(value ?? "").trim();
+      if (!trimmed) return "";
+      return Number.isFinite(Number(trimmed)) && Number(trimmed) >= 0 ? "" : "Enter a valid cost of 0 or greater, or leave it blank.";
     }
     default:
       return "";

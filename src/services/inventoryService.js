@@ -1,8 +1,27 @@
 import { supabase } from "../config/supabaseClient";
 import { GROQ_AUTH_KEY, GROQ_ENDPOINT } from "./groqProxy";
 
-const ITEM_FIELDS =
-  "id,item_name,category,sku,description,quantity,unit,unit_price,reorder_level,expiry_date,supplier_name,batch_number,status,is_archived,created_by,created_at,updated_at";
+// Every column of inventory_items: unit_cost (added by
+// supabase/INVENTORY_UNIT_COST.sql) then loads once that column exists,
+// and nothing breaks before it does.
+const ITEM_FIELDS = "*";
+
+// Unit Cost = what the clinic paid the supplier for one unit. Optional:
+// blank means "not recorded" (null), never zero.
+function parseUnitCost(value) {
+  const trimmed = String(value ?? "").trim();
+  if (!trimmed) return null;
+  const cost = Number(trimmed);
+  if (!Number.isFinite(cost) || cost < 0) throw new Error("Unit cost must be zero or greater.");
+  return Math.round(cost * 100) / 100;
+}
+
+function unitCostError(error, fallback) {
+  if (error?.code === "PGRST204" || /unit_cost/.test(error?.message || "")) {
+    return new Error("Unit Cost is not set up in the database yet. Run supabase/INVENTORY_UNIT_COST.sql in the Supabase SQL Editor, then save again.");
+  }
+  return friendly(error, fallback);
+}
 
 const GROQ_MODEL =
   "openai/gpt-oss-20b";
@@ -65,7 +84,7 @@ function friendly(error, fallback) {
 
   if (error?.code === "23505") {
     return new Error(
-      "The SKU or inventory record already exists."
+      "The asset code or inventory record already exists."
     );
   }
 
@@ -420,6 +439,10 @@ export async function saveInventoryItem(
   if (values.id) {
     const itemName = values.item_name?.trim();
     const unitPrice = Number(values.unit_price || 0);
+    // Only sent when the form carries it (the loaded row had the column, or
+    // staff typed a cost), so editing still works before the SQL is run.
+    const hasUnitCost = Object.prototype.hasOwnProperty.call(values, "unit_cost");
+    const unitCost = hasUnitCost ? parseUnitCost(values.unit_cost) : null;
 
     if (!itemName) {
       throw new Error(
@@ -429,7 +452,7 @@ export async function saveInventoryItem(
 
     if (!Number.isFinite(unitPrice) || unitPrice < 0) {
       throw new Error(
-        "Unit price must be zero or greater."
+        "Selling price must be zero or greater."
       );
     }
 
@@ -443,6 +466,7 @@ export async function saveInventoryItem(
       .update({
         item_name: itemName,
         unit_price: unitPrice,
+        ...(hasUnitCost ? { unit_cost: unitCost } : {}),
         updated_at: new Date().toISOString(),
       })
       .eq("id", values.id)
@@ -450,7 +474,7 @@ export async function saveInventoryItem(
       .single();
 
     if (error) {
-      throw friendly(
+      throw unitCostError(
         error,
         "Unable to update inventory item."
       );
@@ -498,7 +522,7 @@ export async function saveInventoryItem(
     !payload.unit
   ) {
     throw new Error(
-      "Item name, category, item code, and unit are required."
+      "Item name, category, asset code, and unit are required."
     );
   }
 
@@ -509,9 +533,12 @@ export async function saveInventoryItem(
     payload.unit_price < 0
   ) {
     throw new Error(
-      "Unit price must be zero or greater."
+      "Selling price must be zero or greater."
     );
   }
+
+  const newItemUnitCost = parseUnitCost(values.unit_cost);
+  if (newItemUnitCost !== null) payload.unit_cost = newItemUnitCost;
 
   if (
     !Number.isFinite(
@@ -543,7 +570,7 @@ export async function saveInventoryItem(
     .single();
 
   if (error) {
-    throw friendly(
+    throw unitCostError(
       error,
       "Unable to create inventory item."
     );
@@ -1380,7 +1407,7 @@ AI inventory analysis is based on available inventory and transaction records an
 
         return [
           `Item: ${row.item_name}`,
-          `SKU: ${row.sku}`,
+          `Asset code: ${row.sku}`,
           `Category: ${row.category}`,
           `Current stock: ${row.quantity} ${row.unit}`,
           `Reorder level: ${row.reorder_level} ${row.unit}`,
@@ -1819,12 +1846,13 @@ export function exportInventoryCsv(
   items
 ) {
   const headers = [
-    "SKU",
+    "Asset Code",
     "Item Name",
     "Category",
     "Quantity",
     "Unit",
-    "Unit Price",
+    "Unit Cost",
+    "Selling Price",
     "Reorder Level",
     "Expiry Date",
     "Supplier",
@@ -1840,6 +1868,7 @@ export function exportInventoryCsv(
     item.category,
     item.quantity,
     item.unit,
+    item.unit_cost ?? "",
     item.unit_price,
     item.reorder_level,
     item.expiry_date || "",
@@ -1914,7 +1943,7 @@ const IMPORT_REQUIRED_FIELDS = [
 const IMPORT_COLUMN_ALIASES = {
   item_name: ["itemname", "name", "productname"],
   category: ["category", "productcategory"],
-  sku: ["sku", "itemcode", "code"],
+  sku: ["assetcode", "sku", "itemcode", "code"],
   description: ["description", "notes"],
   unit: ["unit", "unitofmeasure", "uom"],
   quantity: [
@@ -1924,7 +1953,7 @@ const IMPORT_COLUMN_ALIASES = {
     "stock",
     "initialquantity",
   ],
-  unit_price: ["unitprice", "price"],
+  unit_price: ["sellingprice", "unitprice", "price"],
   reorder_level: [
     "reorderlevel",
     "reorderpoint",
@@ -2100,7 +2129,7 @@ function previewAutoBatchNumber(sku) {
 /**
  * Read-only dry run over parsed CSV rows: labels each with one of the six
  * required preview statuses (New Item / Existing Item – Add Stock /
- * Duplicate Item – Skipped / Duplicate SKU – Conflict / Duplicate Batch –
+ * Duplicate Item – Skipped / Duplicate Asset Code – Conflict / Duplicate Batch –
  * Skipped / Invalid Row) by comparing against current inventory, without
  * writing anything. Rows are walked in file order and matched-or-created
  * items/batches are tracked in local maps as we go, so two rows in the same
@@ -2148,7 +2177,7 @@ export async function previewInventoryImport(rows) {
       !Number.isFinite(unitPrice) || unitPrice < 0 ||
       !Number.isFinite(reorderLevel) || reorderLevel < 0
     ) {
-      preview.push({ ...row, status: "Invalid Row", statusMessage: "Missing or invalid required field (item name, SKU, category, unit, or expiry date)." });
+      preview.push({ ...row, status: "Invalid Row", statusMessage: "Missing or invalid required field (item name, asset code, category, unit, or expiry date)." });
       continue;
     }
 
@@ -2160,8 +2189,8 @@ export async function previewInventoryImport(rows) {
     if (nameMatch && skuMatch && nameMatch.id !== skuMatch.id) {
       preview.push({
         ...row,
-        status: "Duplicate SKU – Conflict",
-        statusMessage: `SKU "${sku}" belongs to a different existing item than the one already named "${itemName}".`,
+        status: "Duplicate Asset Code – Conflict",
+        statusMessage: `Asset code "${sku}" belongs to a different existing item than the one already named "${itemName}".`,
       });
       continue;
     }
@@ -2281,11 +2310,11 @@ export async function commitInventoryImport(rows, profile) {
 export function downloadInventoryImportTemplate() {
   const headers = [
     "Item Name",
-    "SKU",
+    "Asset Code",
     "Category",
     "Unit",
     "Quantity",
-    "Unit Price",
+    "Selling Price",
     "Reorder Level",
     "Expiry Date",
     "Supplier",

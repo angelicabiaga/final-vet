@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { CalendarDays, CalendarPlus, Save } from "lucide-react";
 import AppShell from "../../components/AppShell";
 import { getVeterinarians, todayLocal } from "../../services/appointmentService";
-import { createVetSchedule, getAllSchedules, getScheduledUntil, saveScheduleOverride } from "../../services/scheduleService";
+import { DAYS, createVetSchedule, getAllSchedules, getScheduledUntil, saveScheduleOverride, saveWeeklySchedule } from "../../services/scheduleService";
 import TimeInput12h from "../../components/TimeInput12h";
 import { formatTime12h } from "../../utils/timeFormat";
 import { focusFirstInvalidField, invalidClass } from "../../utils/formValidation";
@@ -13,12 +13,20 @@ import { addDays, daysBetween, shortDate, weekStartOf } from "../../components/W
 import { subscribeToLeaveChanges } from "../../services/vetLeaveService";
 import DateInput from "../../components/ui/DateInput";
 
-// The vet works every day of the created period; days off are leave.
+// 0 = Sunday ... 6 = Saturday. The vet works every day of the created
+// period except their off-duty days; one-time days off are leave.
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const SHORT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const weekdayOf = date => new Date(`${date}T12:00:00`).getDay();
+// "Sundays and Mondays" / "Sundays, Mondays and Saturdays"
+function offDaysLabel(days) {
+  const names = [...days].sort((a, b) => a - b).map(day => `${DAYS[day]}s`);
+  return names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
 const MONTHS_AHEAD = 6;
 const WEEKS_AHEAD = 12;
 // period: "month" (whole month), "week" (whole week) or "range" (From/To).
-const blankSchedule = { veterinarianId: "", period: "month", month: "", week: "", startDate: "", endDate: "", startTime: "09:00", endTime: "17:00" };
+const blankSchedule = { veterinarianId: "", period: "month", month: "", week: "", startDate: "", endDate: "", startTime: "09:00", endTime: "17:00", offDays: [] };
 const blankAdjusted = { veterinarianId: "", scheduleDate: "", startTime: "09:00", endTime: "17:00" };
 
 const pad = value => String(value).padStart(2, "0");
@@ -84,10 +92,12 @@ export default function VeterinarianScheduleManagement({ profile }) {
   }, [today]);
   const weekLabel = (start, index) => `${shortDate(start)} – ${shortDate(addDays(start, 6))}${index === 0 ? " (this week, from today)" : index === 1 ? " (next week)" : ""}`;
 
-  // Picking a vet prefills their usual hours and the first month / week
-  // that still needs a schedule (right after their created one ends).
+  // Picking a vet prefills their usual hours and off-duty days, and the
+  // first month / week that still needs a schedule (right after their
+  // created one ends).
   function chooseVet(veterinarianId) {
     const usual = roster.find(row => row.veterinarian_id === veterinarianId && row.is_available);
+    const usualOffDays = roster.filter(row => row.veterinarian_id === veterinarianId && !row.is_available).map(row => Number(row.day_of_week));
     const until = scheduledUntil[veterinarianId];
     const created = until && until >= today;
     const nextMonth = created ? (until === lastOfMonth(monthKey(until)) ? nextMonthKey(monthKey(until)) : monthKey(until)) : monthKey(today);
@@ -98,9 +108,18 @@ export default function VeterinarianScheduleManagement({ profile }) {
       month: monthOptions.includes(nextMonth) ? nextMonth : monthOptions[1],
       week: weekOptions.includes(nextWeek) ? nextWeek : weekOptions[weekOptions.length - 1],
       startTime: usual ? String(usual.start_time).slice(0, 5) : current.startTime,
-      endTime: usual ? String(usual.end_time).slice(0, 5) : current.endTime
+      endTime: usual ? String(usual.end_time).slice(0, 5) : current.endTime,
+      offDays: usualOffDays.length < 7 ? usualOffDays : []
     }));
-    if (sfErrors.veterinarianId) setSfErrors(current => ({ ...current, veterinarianId: "" }));
+    if (sfErrors.veterinarianId || sfErrors.offDays) setSfErrors(current => ({ ...current, veterinarianId: "", offDays: "" }));
+  }
+
+  function toggleOffDay(day) {
+    setSf(current => ({
+      ...current,
+      offDays: current.offDays.includes(day) ? current.offDays.filter(value => value !== day) : [...current.offDays, day]
+    }));
+    if (sfErrors.offDays) setSfErrors(current => ({ ...current, offDays: "" }));
   }
 
   const range = sf.period === "month"
@@ -110,6 +129,10 @@ export default function VeterinarianScheduleManagement({ profile }) {
       : (sf.startDate && sf.endDate ? { start: sf.startDate, end: sf.endDate } : null);
   const validRange = range && range.start >= today && range.end >= range.start && daysBetween(range.start, range.end) <= 92;
   const dayCount = validRange ? daysBetween(range.start, range.end) + 1 : 0;
+  const workingDays = ALL_DAYS.filter(day => !sf.offDays.includes(day));
+  const workingDayCount = validRange
+    ? Array.from({ length: dayCount }, (_, index) => addDays(range.start, index)).filter(date => !sf.offDays.includes(weekdayOf(date))).length
+    : 0;
   const selectedVet = vets.find(vet => vet.id === sf.veterinarianId);
   const vetUntil = scheduledUntil[sf.veterinarianId];
 
@@ -133,6 +156,8 @@ export default function VeterinarianScheduleManagement({ profile }) {
       else if (sf.startDate && sf.endDate < sf.startDate) errors.endDate = "The last day must be on or after the first day.";
       else if (sf.startDate && daysBetween(sf.startDate, sf.endDate) > 92) errors.endDate = "Create at most 3 months at a time.";
     }
+    if (workingDays.length === 0) errors.offDays = "Leave at least one working day.";
+    else if (validRange && workingDayCount === 0) errors.offDays = "Every date in this period is an off-duty day. Choose other dates or fewer off-duty days.";
     if (!sf.startTime || !sf.endTime || sf.endTime <= sf.startTime) errors.endTime = "The end time must be after the start time.";
     setSfErrors(errors);
     if (Object.values(errors).some(Boolean)) {
@@ -144,13 +169,22 @@ export default function VeterinarianScheduleManagement({ profile }) {
       setScheduleNotice(null);
       const result = await createVetSchedule({
         staffId: profile.id, veterinarianId: sf.veterinarianId, startDate: range.start, endDate: range.end,
-        weekdays: ALL_DAYS, startTime: sf.startTime, endTime: sf.endTime
+        weekdays: workingDays, startTime: sf.startTime, endTime: sf.endTime
       });
+      // Remember the off-duty days as the vet's usual pattern, so the next
+      // schedule is prefilled with them. Not critical: the created schedule
+      // above already closes those dates for booking.
+      await Promise.all(sf.offDays.map(day => saveWeeklySchedule({
+        veterinarianId: sf.veterinarianId, dayOfWeek: day, startTime: sf.startTime, endTime: sf.endTime, isAvailable: false
+      }))).catch(() => {});
+      const workingCount = result?.working_days ?? workingDayCount;
+      const offCount = result?.days_off ?? (dayCount - workingDayCount);
       const conflictText = result?.conflicts
         ? ` ${result.conflicts} booked appointment${result.conflicts === 1 ? " no longer fits" : "s no longer fit"}; see Booked outside current hours above.`
         : "";
-      setScheduleNotice({ type: "success", text: `Schedule created for ${drName(selectedVet?.full_name)}: ${formatDayLabel(range.start)} – ${formatDayLabel(range.end)} (${result?.working_days ?? dayCount} day${(result?.working_days ?? dayCount) === 1 ? "" : "s"}). Pet owners can now book these dates.${conflictText}` });
-      setSf(current => ({ ...blankSchedule, veterinarianId: current.veterinarianId, startTime: current.startTime, endTime: current.endTime }));
+      const offText = offCount ? `, ${offCount} off-duty day${offCount === 1 ? "" : "s"}` : "";
+      setScheduleNotice({ type: "success", text: `Schedule created for ${drName(selectedVet?.full_name)}: ${formatDayLabel(range.start)} – ${formatDayLabel(range.end)} (${workingCount} working day${workingCount === 1 ? "" : "s"}${offText}). Pet owners can now book the working days.${conflictText}` });
+      setSf(current => ({ ...blankSchedule, veterinarianId: current.veterinarianId, startTime: current.startTime, endTime: current.endTime, offDays: current.offDays }));
       await loadRosters();
     } catch (error) {
       setScheduleNotice({ type: "error", text: error.message });
@@ -191,7 +225,7 @@ export default function VeterinarianScheduleManagement({ profile }) {
       <div className="schedule-grid">
         <form className="card" onSubmit={submitSchedule} noValidate>
           <h2><CalendarPlus /> Create Schedule</h2>
-          <p className="form-hint">Publish a vet's hours ahead of time, for every day of the month, week or dates you choose. Pet owners can only book dates that have a created schedule. For days off, use Record leave.</p>
+          <p className="form-hint">Publish a vet's hours ahead of time for the month, week or dates you choose, and pick their regular off-duty days. Pet owners can only book working days. For a one-time day off, use Record leave.</p>
 
           <label>Veterinarian<span className="required-mark"> *</span>
             <select ref={el => { sfRefs.veterinarianId = el; }} className={invalidClass(sfErrors, "veterinarianId")} value={sf.veterinarianId} onChange={event => chooseVet(event.target.value)}>
@@ -246,6 +280,22 @@ export default function VeterinarianScheduleManagement({ profile }) {
             </div>
           )}
 
+          <div className="off-days-field">
+            <span className="off-days-label">Off-Duty Days<span className="optional-mark"> (Optional)</span></span>
+            <div className="off-days" role="group" aria-label="Off-duty days" ref={el => { sfRefs.offDays = el; }} tabIndex={-1}>
+              {ALL_DAYS.map(day => {
+                const off = sf.offDays.includes(day);
+                return (
+                  <button key={day} type="button" className={`off-day${off ? " is-off" : ""}`} aria-pressed={off} title={`${DAYS[day]}: ${off ? "off duty" : "working"}`} onClick={() => toggleOffDay(day)}>
+                    {SHORT_DAYS[day]}
+                  </button>
+                );
+              })}
+            </div>
+            <small className="off-days-hint">{sf.offDays.length ? `Off duty every ${offDaysLabel(sf.offDays)}. Tap a day again to make it a working day.` : "Tap the days this vet doesn't work, e.g. Sun and Mon."}</small>
+            {sfErrors.offDays && <span className="field-error-text">{sfErrors.offDays}</span>}
+          </div>
+
           <div className="two">
             <label>Start Time<span className="required-mark"> *</span><TimeInput12h value={sf.startTime} onChange={value => setSf({ ...sf, startTime: value })} /></label>
             <label>End Time<span className="required-mark"> *</span>
@@ -256,7 +306,7 @@ export default function VeterinarianScheduleManagement({ profile }) {
 
           {validRange && sf.endTime > sf.startTime && (
             <p className="sched-summary">
-              Creates <b>{formatDayLabel(range.start)} – {formatDayLabel(range.end)}</b>: {dayCount} day{dayCount === 1 ? "" : "s"}, every day {formatTime12h(sf.startTime)} – {formatTime12h(sf.endTime)}.
+              Creates <b>{formatDayLabel(range.start)} – {formatDayLabel(range.end)}</b>: {workingDayCount} working day{workingDayCount === 1 ? "" : "s"}, {formatTime12h(sf.startTime)} – {formatTime12h(sf.endTime)}{sf.offDays.length ? <>, off duty every <b>{offDaysLabel(sf.offDays)}</b></> : ", every day"}.
               {vetUntil && vetUntil >= range.start ? " Days already created in this range are replaced;" : ""} Leave and adjusted hours stay as they are.
             </p>
           )}
@@ -309,6 +359,14 @@ export default function VeterinarianScheduleManagement({ profile }) {
         .form-hint{margin:-6px 0 12px;color:#6f7f88;font-size:12.5px}
         .sched-until{color:#2c6ba3;font-weight:600}
         .sched-periods{display:flex;flex-wrap:wrap;gap:4px 22px}
+        .off-days-field{display:grid;gap:6px;margin-bottom:12px}
+        .off-days-label{font-weight:700;font-size:13px}
+        .off-days-label .optional-mark{font-weight:500;color:#7b8e97}
+        .off-days{display:flex;flex-wrap:wrap;gap:6px;outline:none}
+        .off-day{min-width:52px;padding:8px 10px;border-radius:10px;border:1px solid #cfe4ed;background:#fff;color:#2c5f78;font-weight:700;font-size:13px;cursor:pointer}
+        .off-day:hover{border-color:#4DA8DA}
+        .off-day.is-off{background:#fff1f1;border-color:#e8b4b4;color:#a33f3f;text-decoration:line-through}
+        .off-days-hint{color:#6f7f88;font-size:12px}
         .sched-summary{margin:0 0 12px;font-size:12.5px;line-height:1.5;color:#2c5f78;background:#eef8fc;border:1px solid #cfe7f2;border-radius:11px;padding:10px 12px}
         @media(max-width:900px){.schedule-grid{grid-template-columns:1fr}}
       `}</style>
