@@ -60,6 +60,14 @@ export default function Login() {
     try {
       const result = await loginUser(form.identifier, form.password);
 
+      if (result.requiresApproval) {
+        // New device, but the account has a trusted device: ask it to approve.
+        navigate(`/login-approval`, {
+          state: { from: location.state?.from?.pathname || null },
+        });
+        return;
+      }
+
       if (!result.requiresOtp) {
         // Trusted device: credentials were enough, no OTP needed this time.
         const destination = await resolveLoginDestination(result.profile, location.state?.from?.pathname);

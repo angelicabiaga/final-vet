@@ -4,6 +4,7 @@ import AppShell from "./AppShell";
 import OtpModal from "./OtpModal";
 import { confirmPasswordChange, confirmProfileEmailChange, getProfile, requestPasswordChange, requestProfileUpdate, updateProfile, uploadProfileAvatar } from "../services/profileService";
 import PasswordChecklist from "./PasswordChecklist";
+import TrustedDevicesPanel from "./TrustedDevicesPanel";
 import {
   isValidPhMobile, INVALID_PH_MOBILE_MESSAGE, validateImageFile, validatePassword, validatePasswordsMatch,
   FIRST_NAME_REQUIRED_MESSAGE, LAST_NAME_REQUIRED_MESSAGE, sanitizePhoneInput,
@@ -374,6 +375,8 @@ export default function UserProfileModule({ profile, title = "My Profile", child
         </section>
       </div>
     )}
+
+    {!loading && form && <TrustedDevicesPanel profile={profile} />}
 
     {!loading && form && children}
 

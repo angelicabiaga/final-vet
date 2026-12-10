@@ -12,6 +12,8 @@ import ForgotPassword from "./pages/public/ForgotPassword";
 import ResetPassword from "./pages/public/ResetPassword";
 import Unauthorized from "./pages/public/Unauthorized";
 import OtpVerification from "./pages/public/OtpVerification";
+import LoginApproval from "./pages/public/LoginApproval";
+import ApproveLogin from "./pages/public/ApproveLogin";
 import QueueDisplay from "./pages/display/QueueDisplay";
 
 const AdminDashboard = lazy(() => import("./pages/admin/AdminDashboard"));
@@ -93,6 +95,8 @@ export default function App() {
         <Route path="/register" element={<Register />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/otp" element={<OtpVerification />} />
+        <Route path="/login-approval" element={<LoginApproval />} />
+        <Route path="/approve-login" element={<ApproveLogin />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/unauthorized" element={<Unauthorized />} />
         <Route path="/queue-display" element={<QueueDisplay />} />

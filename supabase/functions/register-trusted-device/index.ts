@@ -131,11 +131,25 @@ Deno.serve(async (req) => {
       user_id: userId,
       token_hash: tokenHash,
       user_agent: req.headers.get("user-agent") || null,
+      // Readable name/location from the app, e.g. "Chrome on Windows"
+      // (columns added by supabase/LOGIN_APPROVAL.sql).
+      device_name: String(body?.deviceName || "").trim().slice(0, 80) || null,
+      location: String(body?.location || "").trim().slice(0, 120) || null,
       expires_at: expiresAt,
       revoked_at: null,
       last_used_at: null,
     }, { onConflict: "user_id,token_hash" });
-    if (error) return json(req, { error: error.message }, 500);
+    if (error && /device_name|location/.test(error.message)) {
+      const retry = await supabase.from("trusted_devices").upsert({
+        user_id: userId,
+        token_hash: tokenHash,
+        user_agent: req.headers.get("user-agent") || null,
+        expires_at: expiresAt,
+        revoked_at: null,
+        last_used_at: null,
+      }, { onConflict: "user_id,token_hash" });
+      if (retry.error) return json(req, { error: retry.error.message }, 500);
+    } else if (error) return json(req, { error: error.message }, 500);
 
     if (platform === "mobile") {
       return json(req, { success: true, deviceToken: rawToken });

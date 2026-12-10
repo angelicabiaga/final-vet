@@ -6,6 +6,7 @@ import { CONSENT_REQUIRED_ERROR, PRIVACY_NOTICE_VERSION } from "../constants/pri
 import { getQueue } from "./queueService";
 import { getAppointments, todayLocal } from "./appointmentService";
 import { duplicateFieldMessage } from "../utils/supabaseErrors";
+import { currentDeviceName } from "../utils/deviceName";
 
 const SESSION_KEY = "pawcruz_session";
 const OTP_KEY = "pawcruz_pending_otp";
@@ -115,10 +116,10 @@ async function checkTrustedDevice(profileId) {
 // block a login that has already succeeded, and must not leave the OTP
 // screen showing "No active verification request was found" (see
 // completeLoginOtp below, which clears the OTP only after this settles).
-async function registerTrustedDevice(profileId) {
+async function registerTrustedDevice(profileId, location = null) {
   if (!profileId) return;
   try {
-    await callDeviceTrustFunction("register-trusted-device", { userId: profileId, platform: "web" });
+    await callDeviceTrustFunction("register-trusted-device", { userId: profileId, platform: "web", deviceName: currentDeviceName(), location });
   } catch (error) {
     console.warn("Unable to register this device as trusted:", error.message);
   }
@@ -390,8 +391,121 @@ export async function loginUser(identifier, password) {
     return { requiresOtp: false, ...saveSession(updatedProfile) };
   }
 
+  // New device: email the owner an "Is this you?" link to approve the login.
+  // If that email can't be sent, fall back to the 6-digit OTP email.
+  const approval = await startLoginApproval(profile);
+  if (approval) return { requiresOtp: false, requiresApproval: true, email: approval.maskedEmail };
+
   await createAndSendOtp(profile.email, "login", { profileId: profile.id });
   return { requiresOtp: true, email: profile.email, purpose: "login" };
+}
+
+// ---------------------------------------------------------------------------
+// Login approval by email (supabase/LOGIN_APPROVAL.sql and the
+// login-approval Edge Function). The request's secret is kept in memory
+// only, like the pending OTP, so a page reload means logging in again.
+// ---------------------------------------------------------------------------
+let pendingApproval = null; // { requestId, secret, profileId, maskedEmail, expiresAt, location }
+
+async function callLoginApproval(action, payload = {}) {
+  return callDeviceTrustFunction("login-approval", { action, ...payload });
+}
+
+// Never throws: if approval can't be started, login falls back to OTP.
+async function startLoginApproval(profile, knownLocation) {
+  try {
+    const location = knownLocation === undefined ? await detectLoginLocation() : knownLocation;
+    const data = await callLoginApproval("start", {
+      userId: profile.id,
+      deviceName: currentDeviceName(),
+      location,
+      siteUrl: window.location.origin,
+    });
+    if (!data?.available) return null;
+    pendingApproval = {
+      requestId: data.requestId,
+      secret: data.secret,
+      profileId: profile.id,
+      maskedEmail: data.email,
+      expiresAt: new Date(data.expiresAt).getTime(),
+      location,
+    };
+    return pendingApproval;
+  } catch (error) {
+    console.warn("Login approval email unavailable, using OTP:", error.message);
+    return null;
+  }
+}
+
+export function getPendingLoginApproval() {
+  if (!pendingApproval) return null;
+  const { secret, ...visible } = pendingApproval;
+  return visible;
+}
+
+/** Sends a new approval email (the old link stops working). */
+export async function resendLoginApproval() {
+  const pending = pendingApproval;
+  if (!pending) throw new Error("Please log in again.");
+  const started = await startLoginApproval({ id: pending.profileId }, pending.location);
+  if (!started) throw new Error("The approval email could not be sent. Please log in again.");
+  return getPendingLoginApproval();
+}
+
+/**
+ * Asks whether the owner answered the email. Returns "pending", "denied",
+ * "expired", "invalid", or "approved" -- on "approved" the login is
+ * finished here (session saved) and { status, session } is returned.
+ */
+export async function checkLoginApproval(trustDevice = false) {
+  const pending = pendingApproval;
+  if (!pending) return { status: "invalid" };
+  const data = await callLoginApproval("status", { requestId: pending.requestId, secret: pending.secret });
+  const status = data?.status || "invalid";
+  if (status !== "approved") {
+    if (status !== "pending") pendingApproval = null;
+    return { status };
+  }
+
+  const { data: profile, error } = await supabase.from("profiles").select("*").eq("id", pending.profileId).single();
+  if (error || !profile) throw new Error("Unable to complete login.");
+  if (profile.account_status !== "active") throw new Error("Your account is inactive. Contact the administrator.");
+  const now = new Date().toISOString();
+  const location = pending.location || null;
+  await supabase.from("profiles").update({ last_login_at: now, location }).eq("id", profile.id);
+  const updatedProfile = { ...profile, last_login_at: now, location };
+  const session = saveSession(updatedProfile);
+  if (trustDevice) await registerTrustedDevice(profile.id, location);
+  pendingApproval = null;
+  await writeActivity(updatedProfile, "Login", `${profile.full_name} logged in on ${currentDeviceName()} (approved by email).`);
+  return { status: "approved", session };
+}
+
+export function cancelLoginApproval() {
+  const pending = pendingApproval;
+  pendingApproval = null;
+  if (pending) callLoginApproval("cancel", { requestId: pending.requestId, secret: pending.secret }).catch(() => {});
+}
+
+// --- The page opened from the email link ------------------------------------
+
+export async function getEmailLoginApproval(requestId, token) {
+  return callLoginApproval("info", { requestId, token });
+}
+
+export async function answerEmailLoginApproval(requestId, token, approve) {
+  return callLoginApproval("answer", { requestId, token, approve: Boolean(approve) });
+}
+
+// --- My Profile -> Trusted Devices ------------------------------------------
+
+export async function listTrustedDevices(userId) {
+  const data = await callLoginApproval("devices", { userId });
+  return data?.devices || [];
+}
+
+export async function revokeTrustedDevice(userId, deviceId) {
+  await callLoginApproval("revoke", { userId, deviceId });
 }
 
 export async function completeLoginOtp(code, trustDevice = false) {
@@ -415,7 +529,7 @@ export async function completeLoginOtp(code, trustDevice = false) {
   // is cleared, but a failure there must not undo or block the login that
   // has already happened.
   const session = saveSession(updatedProfile);
-  if (trustDevice) await registerTrustedDevice(profile.id);
+  if (trustDevice) await registerTrustedDevice(profile.id, location);
   clearPendingOtp();
   await writeActivity(updatedProfile, "Login", `${profile.full_name} logged in.`);
   return session;
