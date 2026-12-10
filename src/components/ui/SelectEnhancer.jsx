@@ -339,7 +339,8 @@ export function FormControlStyles() {
       .ux-date-input{
         background-image:url("${CALENDAR}")!important;background-repeat:no-repeat!important;
         background-position:right 12px center!important;background-size:16px!important;
-        padding-right:38px!important;cursor:pointer;caret-color:transparent
+        padding-right:38px!important;cursor:pointer;caret-color:transparent;
+        max-width:100%;min-width:0;box-sizing:border-box;text-overflow:ellipsis
       }
       .ux-date-input:disabled{cursor:not-allowed}
       ${NATIVE_LOOK_CSS}

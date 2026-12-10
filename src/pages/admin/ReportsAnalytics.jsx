@@ -14,7 +14,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { CalendarCheck, Download, Printer, Receipt, Stethoscope, TriangleAlert, Wallet } from "lucide-react";
+import { CalendarCheck, Download, Lightbulb, Printer, Receipt, Stethoscope, TriangleAlert, Wallet } from "lucide-react";
 
 import AppShell from "../../components/AppShell";
 import { supabase } from "../../config/supabaseClient";
@@ -25,6 +25,7 @@ import PrintPreviewModal from "../../components/PrintPreviewModal";
 import usePrintPreview from "../../hooks/usePrintPreview";
 import { pushToast } from "../../components/GlobalToastCenter";
 import DateInput from "../../components/ui/DateInput";
+import { appointmentStatusInsight, appointmentTrendInsight, bestSellingInsight, busiestDaysInsight, busiestHoursInsight, inventoryStatusInsight, paymentMethodInsight, queueStatusInsight, salesTrendInsight, servicesInsight, stockMovementInsight, vetWorkloadInsight } from "../../utils/reportInsights";
 
 const REPORT_STATUSES = ["Confirmed", "Completed", "Cancelled"];
 const pad2 = (value) => String(value).padStart(2, "0");
@@ -159,6 +160,12 @@ function maxOf(rows, key) {
 
 // Print-only horizontal bar row (label + proportional bar + value). Avoids
 // re-rendering recharts SVGs for print, which paginate unreliably.
+// One-paragraph interpretation shown under a chart.
+function ChartInsight({ text }) {
+  if (!text) return null;
+  return <p className="chart-insight"><Lightbulb size={15} aria-hidden="true" /><span><strong>Interpretation:</strong> {text}</span></p>;
+}
+
 function PrintBar({ label, value, max, format }) {
   const numeric = Number(value) || 0;
   const pct = max > 0 ? Math.max(numeric > 0 ? 3 : 0, Math.round((numeric / max) * 100)) : 0;
@@ -393,12 +400,12 @@ export default function ReportsAnalytics({ profile }) {
       <section className="panel">
         <div className="panel-head"><div><h3>Sales</h3><span>Only Paid POS transactions contribute to revenue. Source: POS Transaction History.</span></div><button className="soft" onClick={exportSales}><Download size={16} /> Export POS Sales</button></div>
         <div className="stat-grid">{[
-          ["Gross sales", money(sales.grossSales), "Paid POS revenue"],
-          ["Net sales", money(sales.netSales), "After recorded item refunds"],
+          ["Gross sales", money(sales.grossSales), "All POS sales rung up, before deductions"],
+          ["Net sales", money(sales.netSales), "Gross minus voids, refunds and discounts"],
           ["Transactions", count(sales.totalTransactions), "Paid POS sales"],
           ["Average transaction", money(sales.averageTransactionValue), "Net sales per paid sale"],
           ["Refunds", money(sales.refunds), "Full and item refunds"],
-          ["Voids / cancelled", count(sales.voidedTransactions), "Excluded from sales"],
+          ["Voids / cancelled", money(sales.voidedTotal), `${count(sales.voidedTransactions)} ${sales.voidedTransactions === 1 ? "sale" : "sales"} deducted from gross`],
           ["Product sales", money(sales.productSales), "Inventory-linked items"],
           ["Service sales", money(sales.serviceSales), "Checkups and services"],
         ].map(([label, value, detail]) => <article key={label}><b>{value}</b><span>{label}</span><small>{detail}</small></article>)}</div>
@@ -406,10 +413,10 @@ export default function ReportsAnalytics({ profile }) {
         <div className="period-row">{[["Daily", sales.periods?.daily?.netSales], ["Monthly", sales.periods?.monthly?.netSales], ["Yearly", sales.periods?.yearly?.netSales]].map(([label, value]) => <article key={label}><span>{label} sales</span><b>{money(value)}</b></article>)}</div>
 
         <div className="charts">
-          <section><h4>Sales Trend</h4><ResponsiveContainer width="100%" height={260}><LineChart data={sales.trend || []}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="label" /><YAxis /><Tooltip formatter={(value) => money(value)} /><Legend /><Line type="monotone" dataKey="grossSales" name="Gross" stroke={PALETTE[0]} strokeWidth={2} dot={false} /><Line type="monotone" dataKey="netSales" name="Net" stroke={PALETTE[1]} strokeWidth={2} dot={false} /></LineChart></ResponsiveContainer></section>
-          <section><h4>Sales by Payment Method</h4><ResponsiveContainer width="100%" height={260}><BarChart data={sales.salesByPaymentMethod || []}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis /><Tooltip formatter={(value) => money(value)} /><Bar dataKey="value" fill={PALETTE[0]} radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer></section>
-          <section><h4>Best-Selling Products</h4><ResponsiveContainer width="100%" height={260}><BarChart data={sales.bestSellingProducts || []}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="quantity" fill={PALETTE[1]} radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer></section>
-          <section><h4>Most Availed Services</h4><ResponsiveContainer width="100%" height={260}><BarChart data={sales.mostAvailedServices || []}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="quantity" fill={PALETTE[2]} radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer></section>
+          <section><h4>Sales Trend</h4><ResponsiveContainer width="100%" height={260}><LineChart data={sales.trend || []}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="label" /><YAxis /><Tooltip formatter={(value) => money(value)} /><Legend /><Line type="monotone" dataKey="grossSales" name="Gross" stroke={PALETTE[0]} strokeWidth={2} dot={false} /><Line type="monotone" dataKey="netSales" name="Net" stroke={PALETTE[1]} strokeWidth={2} dot={false} /></LineChart></ResponsiveContainer><ChartInsight text={salesTrendInsight(sales.trend)} /></section>
+          <section><h4>Sales by Payment Method</h4><ResponsiveContainer width="100%" height={260}><BarChart data={sales.salesByPaymentMethod || []}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis /><Tooltip formatter={(value) => money(value)} /><Bar dataKey="value" fill={PALETTE[0]} radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer><ChartInsight text={paymentMethodInsight(sales.salesByPaymentMethod)} /></section>
+          <section><h4>Best-Selling Products</h4><ResponsiveContainer width="100%" height={260}><BarChart data={sales.bestSellingProducts || []}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="quantity" fill={PALETTE[1]} radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer><ChartInsight text={bestSellingInsight(sales.bestSellingProducts)} /></section>
+          <section><h4>Most Availed Services</h4><ResponsiveContainer width="100%" height={260}><BarChart data={sales.mostAvailedServices || []}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="quantity" fill={PALETTE[2]} radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer><ChartInsight text={servicesInsight(sales.mostAvailedServices)} /></section>
         </div>
       </section>
 
@@ -427,8 +434,8 @@ export default function ReportsAnalytics({ profile }) {
         ].map(([label, value, detail]) => <article key={label}><b>{value}</b><span>{label}</span><small>{detail}</small></article>)}</div>
 
         <div className="charts">
-          <section><h4>Inventory Status Breakdown</h4><ResponsiveContainer width="100%" height={260}><PieChart><Pie data={inventoryStatus} dataKey="value" nameKey="name" outerRadius={92} label>{inventoryStatus.map((entry, index) => <Cell key={entry.name} fill={PALETTE[index % PALETTE.length]} />)}</Pie><Tooltip /><Legend /></PieChart></ResponsiveContainer></section>
-          <section><h4>Stock Movements</h4><ResponsiveContainer width="100%" height={260}><BarChart data={inventory.movementTrend || []}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="label" /><YAxis allowDecimals={false} /><Tooltip /><Legend /><Bar dataKey="stockIn" name="Stock In" fill={PALETTE[1]} radius={[7, 7, 0, 0]} /><Bar dataKey="stockOut" name="Stock Out" fill={PALETTE[3]} radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer></section>
+          <section><h4>Inventory Status Breakdown</h4><ResponsiveContainer width="100%" height={260}><PieChart><Pie data={inventoryStatus} dataKey="value" nameKey="name" outerRadius={92} label>{inventoryStatus.map((entry, index) => <Cell key={entry.name} fill={PALETTE[index % PALETTE.length]} />)}</Pie><Tooltip /><Legend /></PieChart></ResponsiveContainer><ChartInsight text={inventoryStatusInsight(inventoryStatus)} /></section>
+          <section><h4>Stock Movements</h4><ResponsiveContainer width="100%" height={260}><BarChart data={inventory.movementTrend || []}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="label" /><YAxis allowDecimals={false} /><Tooltip /><Legend /><Bar dataKey="stockIn" name="Stock In" fill={PALETTE[1]} radius={[7, 7, 0, 0]} /><Bar dataKey="stockOut" name="Stock Out" fill={PALETTE[3]} radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer><ChartInsight text={stockMovementInsight(inventory.movementTrend)} /></section>
         </div>
 
         <div className="table-card">
@@ -447,9 +454,9 @@ export default function ReportsAnalytics({ profile }) {
         ].map(([label, value, detail]) => <article key={label}><b>{value}</b><span>{label}</span><small>{detail}</small></article>)}</div>
 
         <div className="charts">
-          <section><h4>Appointment Status</h4><ResponsiveContainer width="100%" height={260}><PieChart><Pie data={appointmentStatus} dataKey="value" nameKey="name" outerRadius={92} label>{appointmentStatus.map((entry, index) => <Cell key={entry.name} fill={PALETTE[index % PALETTE.length]} />)}</Pie><Tooltip /><Legend /></PieChart></ResponsiveContainer></section>
-          <section><h4>Appointment Trend</h4><ResponsiveContainer width="100%" height={260}><LineChart data={appointmentReport.trend || []}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="label" /><YAxis allowDecimals={false} /><Tooltip /><Legend /><Line type="monotone" dataKey="total" name="Total" stroke={PALETTE[0]} strokeWidth={2} dot={false} /><Line type="monotone" dataKey="completed" name="Completed" stroke={PALETTE[1]} strokeWidth={2} dot={false} /><Line type="monotone" dataKey="cancelled" name="Cancelled" stroke={PALETTE[3]} strokeWidth={2} dot={false} /></LineChart></ResponsiveContainer></section>
-          <section className="wide"><h4>Appointments per Veterinarian</h4><ResponsiveContainer width="100%" height={280}><BarChart data={appointmentReport.byVeterinarian || []}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" interval={0} angle={-15} textAnchor="end" height={70} /><YAxis allowDecimals={false} /><Tooltip /><Legend /><Bar dataKey="completed" name="Completed" stackId="a" fill={PALETTE[1]} /><Bar dataKey="confirmed" name="Confirmed" stackId="a" fill={PALETTE[0]} /><Bar dataKey="cancelled" name="Cancelled" stackId="a" fill={PALETTE[3]} radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer></section>
+          <section><h4>Appointment Status</h4><ResponsiveContainer width="100%" height={260}><PieChart><Pie data={appointmentStatus} dataKey="value" nameKey="name" outerRadius={92} label>{appointmentStatus.map((entry, index) => <Cell key={entry.name} fill={PALETTE[index % PALETTE.length]} />)}</Pie><Tooltip /><Legend /></PieChart></ResponsiveContainer><ChartInsight text={appointmentStatusInsight(appointmentStatus)} /></section>
+          <section><h4>Appointment Trend</h4><ResponsiveContainer width="100%" height={260}><LineChart data={appointmentReport.trend || []}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="label" /><YAxis allowDecimals={false} /><Tooltip /><Legend /><Line type="monotone" dataKey="total" name="Total" stroke={PALETTE[0]} strokeWidth={2} dot={false} /><Line type="monotone" dataKey="completed" name="Completed" stroke={PALETTE[1]} strokeWidth={2} dot={false} /><Line type="monotone" dataKey="cancelled" name="Cancelled" stroke={PALETTE[3]} strokeWidth={2} dot={false} /></LineChart></ResponsiveContainer><ChartInsight text={appointmentTrendInsight(appointmentReport.trend)} /></section>
+          <section className="wide"><h4>Appointments per Veterinarian</h4><ResponsiveContainer width="100%" height={280}><BarChart data={appointmentReport.byVeterinarian || []}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" interval={0} angle={-15} textAnchor="end" height={70} /><YAxis allowDecimals={false} /><Tooltip /><Legend /><Bar dataKey="completed" name="Completed" stackId="a" fill={PALETTE[1]} /><Bar dataKey="confirmed" name="Confirmed" stackId="a" fill={PALETTE[0]} /><Bar dataKey="cancelled" name="Cancelled" stackId="a" fill={PALETTE[3]} radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer><ChartInsight text={vetWorkloadInsight(appointmentReport.byVeterinarian)} /></section>
         </div>
       </section>
 
@@ -465,9 +472,9 @@ export default function ReportsAnalytics({ profile }) {
         ].map(([label, value, detail]) => <article key={label}><b>{value}</b><span>{label}</span><small>{detail}</small></article>)}</div>
 
         <div className="charts">
-          <section><h4>Queue Status Breakdown</h4><ResponsiveContainer width="100%" height={260}><PieChart><Pie data={queueStatus} dataKey="value" nameKey="name" outerRadius={92} label>{queueStatus.map((entry, index) => <Cell key={entry.name} fill={PALETTE[index % PALETTE.length]} />)}</Pie><Tooltip /><Legend /></PieChart></ResponsiveContainer></section>
-          <section><h4>Busiest Days</h4><ResponsiveContainer width="100%" height={260}><BarChart data={queueReport.busiestDays || []}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="day" /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="count" fill={PALETTE[2]} radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer></section>
-          <section className="wide"><h4>Busiest Hours</h4><ResponsiveContainer width="100%" height={260}><BarChart data={queueReport.busiestHours || []}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="hour" interval={2} /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="count" fill={PALETTE[0]} radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer></section>
+          <section><h4>Queue Status Breakdown</h4><ResponsiveContainer width="100%" height={260}><PieChart><Pie data={queueStatus} dataKey="value" nameKey="name" outerRadius={92} label>{queueStatus.map((entry, index) => <Cell key={entry.name} fill={PALETTE[index % PALETTE.length]} />)}</Pie><Tooltip /><Legend /></PieChart></ResponsiveContainer><ChartInsight text={queueStatusInsight(queueStatus)} /></section>
+          <section><h4>Busiest Days</h4><ResponsiveContainer width="100%" height={260}><BarChart data={queueReport.busiestDays || []}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="day" /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="count" fill={PALETTE[2]} radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer><ChartInsight text={busiestDaysInsight(queueReport.busiestDays)} /></section>
+          <section className="wide"><h4>Busiest Hours</h4><ResponsiveContainer width="100%" height={260}><BarChart data={queueReport.busiestHours || []}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="hour" interval={2} /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="count" fill={PALETTE[0]} radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer><ChartInsight text={busiestHoursInsight(queueReport.busiestHours)} /></section>
         </div>
       </section>
     </>}
@@ -497,7 +504,7 @@ export default function ReportsAnalytics({ profile }) {
           <h2 className="print-section-title">Executive Summary</h2>
           <div className="print-kpi-grid">
             {[
-              ["Total Sales", money(sales.grossSales)],
+              ["Total Sales", money(sales.netSales)],
               ["Net Sales", money(sales.netSales)],
               ["Total Transactions", count(sales.totalTransactions)],
               ["Total Appointments", count(appointmentReport.total)],
@@ -515,7 +522,7 @@ export default function ReportsAnalytics({ profile }) {
             <tbody>
               <tr><th>Gross Sales</th><td>{money(sales.grossSales)}</td><th>Net Sales</th><td>{money(sales.netSales)}</td></tr>
               <tr><th>Transactions</th><td>{count(sales.totalTransactions)}</td><th>Average Transaction</th><td>{money(sales.averageTransactionValue)}</td></tr>
-              <tr><th>Refunds</th><td>{money(sales.refunds)}</td><th>Voided / Cancelled</th><td>{count(sales.voidedTransactions)}</td></tr>
+              <tr><th>Refunds</th><td>{money(sales.refunds)}</td><th>Voided / Cancelled</th><td>{money(sales.voidedTotal)} ({count(sales.voidedTransactions)})</td></tr>
               <tr><th>Product Sales</th><td>{money(sales.productSales)}</td><th>Service Sales</th><td>{money(sales.serviceSales)}</td></tr>
             </tbody>
           </table>
@@ -697,7 +704,7 @@ export default function ReportsAnalytics({ profile }) {
       .report-state-invalid{color:#c0392b;border:1px solid #f5c6c0;background:#fffafa}
       .report-scope{margin:0 0 12px;color:#5f7884;font-size:13.5px}
       .report-scope b{color:#1d3a4a}
-      .filters input,.filters select{height:var(--control-h);padding:0 12px;border:1px solid #d9e9ef;border-radius:9px;font-size:13.5px;box-sizing:border-box;color:#243342}
+      .filters input,.filters select{width:100%;min-width:0;height:var(--control-h);padding:0 12px;border:1px solid #d9e9ef;border-radius:9px;font-size:13.5px;box-sizing:border-box;color:#243342}
       .presets{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}.filter-print{height:var(--control-h);display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
 
       .error{background:#fff0f0;color:#a94444;padding:14px 16px;border-radius:10px}
@@ -729,6 +736,9 @@ export default function ReportsAnalytics({ profile }) {
       .charts section{padding:20px}
       .charts section.wide{grid-column:1 / -1}
       .charts h4{margin:0 0 12px;color:#24566d;font-size:14px}
+      .chart-insight{display:flex;gap:8px;align-items:flex-start;margin:14px 0 0;padding:10px 12px;border-radius:12px;background:#f1f8fc;border:1px solid #dcebf3;color:#35566a;font-size:13px;line-height:1.55}
+      .chart-insight svg{flex:none;margin-top:2px;color:#d39b16}
+      .chart-insight strong{color:#24566d}
 
       .table-card{padding:20px}
       .table-card h4{margin:0 0 12px;color:#24566d;font-size:14px}

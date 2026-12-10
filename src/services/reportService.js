@@ -80,9 +80,14 @@ function aggregateSales(transactions, items) {
   const voided = transactions.filter((transaction) => ["Voided", "Cancelled"].includes(transaction.payment_status));
   const paidIds = new Set(paid.map((transaction) => transaction.id));
   const paidItems = items.filter((item) => paidIds.has(item.transaction_id));
-  const grossSales = paid.reduce((sum, transaction) => sum + number(transaction.subtotal || transaction.total_amount), 0);
+  // Gross sales = every sale rung up at the POS (Paid, Refunded, Voided,
+  // Cancelled) before any deduction. Net sales = Gross minus voided/cancelled
+  // sales, refunds and discounts, i.e. the money actually kept (Paid totals).
+  const transactionValue = (transaction) => number(transaction.subtotal || transaction.total_amount);
+  const grossSales = [...paid, ...refunded, ...voided].reduce((sum, transaction) => sum + transactionValue(transaction), 0);
   const netSales = paid.reduce((sum, transaction) => sum + number(transaction.total_amount), 0);
-  const refundTotal = refunded.reduce((sum, transaction) => sum + number(transaction.total_amount), 0);
+  const refundTotal = refunded.reduce((sum, transaction) => sum + transactionValue(transaction), 0);
+  const voidedTotal = voided.reduce((sum, transaction) => sum + transactionValue(transaction), 0);
   const discounts = paid.reduce((sum, transaction) => sum + number(transaction.discount_amount), 0);
   const totalTransactions = paid.length;
   const productRows = paidItems.filter((item) => !["Service", "Consultation"].includes(item.item_type));
@@ -129,6 +134,7 @@ function aggregateSales(transactions, items) {
     discounts,
     refunds: refundTotal,
     voidedTransactions: voided.length,
+    voidedTotal,
     productSales,
     serviceSales,
     salesByPaymentMethod: [...paymentMethodMap.entries()].map(([name, value]) => ({ name, value })),
@@ -141,12 +147,13 @@ function aggregateSales(transactions, items) {
 
 function buildSalesTrend(transactions, granularity) {
   const map = new Map();
-  transactions.filter((transaction) => transaction.payment_status === "Paid").forEach((transaction) => {
+  const counted = ["Paid", "Refunded", "Voided", "Cancelled"];
+  transactions.filter((transaction) => counted.includes(transaction.payment_status)).forEach((transaction) => {
     if (!transaction.created_at) return;
     const { key, label } = periodInfo(transaction.created_at, granularity);
     const current = map.get(key) || { period: key, label, grossSales: 0, netSales: 0 };
     current.grossSales += number(transaction.subtotal || transaction.total_amount);
-    current.netSales += number(transaction.total_amount);
+    if (transaction.payment_status === "Paid") current.netSales += number(transaction.total_amount);
     map.set(key, current);
   });
   return [...map.values()].sort((a, b) => a.period.localeCompare(b.period));
