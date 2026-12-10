@@ -102,6 +102,13 @@ export async function getAvailableSlots(veterinarianId, appointmentDate, exclude
       time = addTenMinutes(time);
     }
   });
+  return buildSlots(schedule, bookedTimes, appointmentDate);
+}
+
+// The free 10-minute slots in one vet's schedule for one date. Shared by
+// getAvailableSlots (one date) and getMonthAvailability (calendar blackout).
+function buildSlots(schedule, bookedTimes, appointmentDate) {
+  if (!schedule || !schedule.is_available || !schedule.start_time || !schedule.end_time) return [];
   const slots = [];
   let current = normalizeTime(schedule.start_time);
   if (current < CLINIC_OPEN_TIME) current = CLINIC_OPEN_TIME;
@@ -120,6 +127,127 @@ export async function getAvailableSlots(veterinarianId, appointmentDate, exclude
   }
   return slots;
 }
+
+// Longest run of back-to-back slots (a multi-pet visit needs one per pet).
+function longestRun(slots) {
+  let best = 0;
+  let run = 0;
+  let previous = null;
+  slots.forEach((slot) => {
+    run = previous && addTenMinutes(previous) === slot ? run + 1 : 1;
+    best = Math.max(best, run);
+    previous = slot;
+  });
+  return best;
+}
+
+/**
+ * Calendar "blackout": for every date in a month, whether it can be booked.
+ * Uses the same rules as getAvailableSlots (created schedule, leave and
+ * adjusted hours, booked times, held offer times), loaded for the whole
+ * month at once. Returns { "YYYY-MM-DD": "available" | "past" |
+ * "unreleased" | "no-vet" | "full" }.
+ *   petCount             -- a visit for N pets needs N back-to-back slots.
+ *   excludeAppointmentId -- when rebooking, its own current slot is free.
+ */
+export async function getMonthAvailability(year, monthIndex, { petCount = 1, excludeAppointmentId = null } = {}) {
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const first = `${year}-${pad(monthIndex + 1)}-01`;
+  const last = `${year}-${pad(monthIndex + 1)}-${pad(daysInMonth)}`;
+  const today = todayLocal();
+  const result = {};
+  const dates = [];
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const iso = `${year}-${pad(monthIndex + 1)}-${pad(day)}`;
+    if (iso < today) result[iso] = "past";
+    else dates.push(iso);
+  }
+  if (!dates.length) return result;
+  const from = dates[0] > first ? dates[0] : first;
+
+  let bookedQuery = supabase.from("appointments").select("id, veterinarian_id, appointment_date, start_time")
+    .gte("appointment_date", from).lte("appointment_date", last).in("status", ACTIVE_STATUSES);
+  if (excludeAppointmentId) bookedQuery = bookedQuery.neq("id", excludeAppointmentId);
+
+  const [vets, overridesRes, daysRes, bookedRes, holdsRes] = await Promise.all([
+    getVeterinarians(),
+    supabase.from("veterinarian_schedule_overrides")
+      .select("veterinarian_id, schedule_date, start_time, end_time, is_available, leave_request_id")
+      .gte("schedule_date", from).lte("schedule_date", last),
+    supabase.from("veterinarian_schedule_days")
+      .select("veterinarian_id, schedule_date, start_time, end_time, is_available")
+      .gte("schedule_date", from).lte("schedule_date", last),
+    bookedQuery,
+    supabase.from("queue_doctor_offers").select("proposed_veterinarian_id, offer_date, proposed_time, pet_ids")
+      .gte("offer_date", from).lte("offer_date", last).eq("status", "Pending"),
+  ]);
+
+  if (overridesRes.error && !isMissingRelation(overridesRes.error, "veterinarian_schedule_overrides")) {
+    throw new Error("Unable to load the date-specific schedule.");
+  }
+  if (bookedRes.error) throw new Error("Unable to load booked times.");
+
+  // Before VET_SCHEDULE_CALENDAR.sql the weekly roster still applies.
+  let weekly = null;
+  const daysTableMissing = daysRes.error && isMissingRelation(daysRes.error, "veterinarian_schedule_days");
+  if (daysRes.error && !daysTableMissing) throw new Error("Unable to load the veterinarian schedule.");
+  if (daysTableMissing) {
+    const { data, error } = await supabase.from("veterinarian_schedules").select("veterinarian_id, day_of_week, start_time, end_time, is_available");
+    if (error) throw new Error("Unable to load the veterinarian schedule.");
+    weekly = data || [];
+  }
+
+  const key = (vetId, date) => `${vetId}|${date}`;
+  const overrides = new Map((overridesRes.data || []).map((row) => [key(row.veterinarian_id, row.schedule_date), row]));
+  const created = new Map((daysRes.data || []).map((row) => [key(row.veterinarian_id, row.schedule_date), row]));
+  const releasedDates = new Set([
+    ...(daysRes.data || []).map((row) => row.schedule_date),
+    ...(overridesRes.data || []).filter((row) => !row.leave_request_id).map((row) => row.schedule_date),
+  ]);
+
+  const booked = new Map();
+  const addBooked = (vetId, date, time) => {
+    const k = key(vetId, date);
+    if (!booked.has(k)) booked.set(k, new Set());
+    booked.get(k).add(normalizeTime(time));
+  };
+  (bookedRes.data || []).forEach((row) => addBooked(row.veterinarian_id, row.appointment_date, row.start_time));
+  (holdsRes.data || []).forEach((hold) => {
+    let time = normalizeTime(hold.proposed_time);
+    for (let i = 0; i < Math.max(hold.pet_ids?.length || 0, 1); i += 1) {
+      addBooked(hold.proposed_veterinarian_id, hold.offer_date, time);
+      time = addTenMinutes(time);
+    }
+  });
+
+  const needed = Math.max(1, Number(petCount) || 1);
+  dates.forEach((date) => {
+    const dayOfWeek = new Date(`${date}T12:00:00`).getDay();
+    let anyWorking = false;
+    let bookable = false;
+    vets.forEach((vet) => {
+      if (bookable) return;
+      const schedule = overrides.get(key(vet.id, date))
+        || (weekly ? weekly.find((row) => row.veterinarian_id === vet.id && row.day_of_week === dayOfWeek) : created.get(key(vet.id, date)));
+      if (!schedule?.is_available) return;
+      anyWorking = true;
+      const slots = buildSlots(schedule, booked.get(key(vet.id, date)) || new Set(), date);
+      if (longestRun(slots) >= needed) bookable = true;
+    });
+    if (bookable) result[date] = "available";
+    else if (!weekly && !releasedDates.has(date)) result[date] = "unreleased";
+    else if (!anyWorking) result[date] = "no-vet";
+    else result[date] = "full";
+  });
+  return result;
+}
+
+export const BLACKOUT_REASONS = {
+  past: "This date has passed",
+  unreleased: "Schedule not released yet",
+  "no-vet": "No veterinarian available",
+  full: "Fully booked",
+};
 
 const isMissingRelation = (error, name) =>
   ["42P01", "PGRST205"].includes(error?.code) || String(error?.message || "").toLowerCase().includes(name);

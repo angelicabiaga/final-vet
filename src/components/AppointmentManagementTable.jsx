@@ -6,6 +6,7 @@ import { supabase } from "../config/supabaseClient";
 import { formatDateLong } from "../utils/timeFormat";
 import { focusFirstInvalidField, invalidClass } from "../utils/formValidation";
 import DateInput from "./ui/DateInput";
+import useBlackoutDates from "../hooks/useBlackoutDates";
 
 const PAGE_SIZE = 10;
 
@@ -29,6 +30,8 @@ export default function AppointmentManagementTable({ profile, veterinarianOnly =
   const [notesModal,setNotesModal]=useState(null);
   const [actingId,setActingId]=useState(null);
   const [rebookModal,setRebookModal]=useState(null);
+  // Calendar blackout for the new date (its own current slot counts as free).
+  const rebookBlackout=useBlackoutDates({excludeAppointmentId:rebookModal?.id||null,enabled:Boolean(rebookModal)});
   const [rebookDate,setRebookDate]=useState("");
   const [rebookTime,setRebookTime]=useState("");
   const [rebookVetId,setRebookVetId]=useState("");
@@ -325,7 +328,7 @@ export default function AppointmentManagementTable({ profile, veterinarianOnly =
           : `${rebookModal.pet?.pet_name} · ${rebookModal.owner?.full_name} · ${rebookModal.veterinarian?.full_name}`}</p>
         <form onSubmit={confirmRebook} className="rebook-form" noValidate>
           {rebookMessage&&<div className="rebook-error">{rebookMessage}</div>}
-          <label>New Date<span className="required-mark"> *</span><DateInput ref={el=>{rebookFieldRefs.rebookDate=el}} className={invalidClass(rebookFieldErrors,"rebookDate")} min={todayLocal()} value={rebookDate} onChange={e=>{setRebookDate(e.target.value);if(rebookFieldErrors.rebookDate&&e.target.value)setRebookFieldErrors({...rebookFieldErrors,rebookDate:""})}} required/>{rebookFieldErrors.rebookDate&&<span className="field-error-text">{rebookFieldErrors.rebookDate}</span>}</label>
+          <label>New Date<span className="required-mark"> *</span><DateInput {...rebookBlackout} ref={el=>{rebookFieldRefs.rebookDate=el}} className={invalidClass(rebookFieldErrors,"rebookDate")} min={todayLocal()} value={rebookDate} onChange={e=>{setRebookDate(e.target.value);if(rebookFieldErrors.rebookDate&&e.target.value)setRebookFieldErrors({...rebookFieldErrors,rebookDate:""})}} required/>{rebookFieldErrors.rebookDate&&<span className="field-error-text">{rebookFieldErrors.rebookDate}</span>}</label>
           <label>Available Time<span className="required-mark"> *</span><select ref={el=>{rebookFieldRefs.rebookTime=el}} className={invalidClass(rebookFieldErrors,"rebookTime")} value={rebookTime} onChange={e=>{setRebookTime(e.target.value);if(rebookFieldErrors.rebookTime&&e.target.value)setRebookFieldErrors({...rebookFieldErrors,rebookTime:""})}} required disabled={rebookLoading||!rebookTimes.length}>
             <option value="">{rebookLoading?"Loading…":rebookTimes.length?"Select time":"No available slots"}</option>
             {rebookTimes.map(slot=><option key={slot} value={slot}>{formatTime(slot)}</option>)}

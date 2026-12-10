@@ -17,6 +17,7 @@ import { SPECIES_GROUPS, SEX_OPTIONS, BREEDS_BY_SPECIES, COLORS_BY_SPECIES } fro
 import { pushToast } from "./GlobalToastCenter";
 import { blockNonNumericKeys, sanitizeDecimalInput } from "../utils/numberInput";
 import DateInput from "./ui/DateInput";
+import useBlackoutDates from "../hooks/useBlackoutDates";
 
 // Same field set as the Animal Patients "Register Pet" form (species/breed/
 // color each support a curated dropdown with an "Other" free-text
@@ -156,6 +157,8 @@ export default function AppointmentForm({ profile, mode = "owner", guestOwner = 
     ownerId: isStaff ? presetOwner?.id || "" : profile?.id || "",
     petIds: [], veterinarianId: "", appointmentDate: todayLocal(), startTime: "", notes: ""
   });
+  // Calendar blackout: grey out dates that can't be booked for this many pets.
+  const bookingBlackout = useBlackoutDates({ petCount: form.petIds.length || 1 });
 
   useEffect(() => {
     async function loadBase() {
@@ -857,7 +860,7 @@ export default function AppointmentForm({ profile, mode = "owner", guestOwner = 
         </label>
 
         <div className="two-cols">
-          <label>Appointment Date<span className="required-mark"> *</span><DateInput ref={appointmentDateFieldRef} className={invalidClass(fieldErrors, "appointmentDate")} name="appointmentDate" min={todayLocal()} value={form.appointmentDate} onChange={event => updateForm({ appointmentDate: event.target.value })} required disabled={needsPetFirst} />{fieldErrors.appointmentDate && <span className="field-error-text">{fieldErrors.appointmentDate}</span>}</label>
+          <label>Appointment Date<span className="required-mark"> *</span><DateInput {...bookingBlackout} ref={appointmentDateFieldRef} className={invalidClass(fieldErrors, "appointmentDate")} name="appointmentDate" min={todayLocal()} value={form.appointmentDate} onChange={event => updateForm({ appointmentDate: event.target.value })} required disabled={needsPetFirst} />{fieldErrors.appointmentDate && <span className="field-error-text">{fieldErrors.appointmentDate}</span>}</label>
           <label>Available Time<span className="required-mark"> *</span><select ref={startTimeFieldRef} className={invalidClass(fieldErrors, "startTime")} value={form.startTime} onChange={event => updateForm({ startTime: event.target.value })} required disabled={needsPetFirst || availabilityLoading || !availableTimes.length}>
             <option value="">{needsPetFirst ? "Add a pet first" : availabilityLoading ? "Loading…" : availableTimes.length ? "Select time" : dateUnscheduled ? "Schedule not open yet" : "No available slots"}</option>
             {availableTimes.map(slot => <option key={slot} value={slot}>{formatTime(slot)}</option>)}

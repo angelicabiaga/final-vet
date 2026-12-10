@@ -6,6 +6,12 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 // Same props the pages already pass (value "YYYY-MM-DD", onChange, min, max,
 // required, disabled, className, ref ...). onChange receives an event-like
 // object, so existing handlers that read event.target.value keep working.
+//
+// Blackout (optional): isDateDisabled(iso) returns false, or { label, tone }
+// to grey out a day the user can't pick (e.g. "Fully booked"). The label
+// shows on hover. onViewChange(year, monthIndex) tells the caller which
+// month is on screen so it can load that month; blackoutLoading dims the
+// days meanwhile; legend = [{ label, tone }] is shown under the calendar.
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
@@ -39,7 +45,10 @@ function addMonthsIso(iso, months) {
 }
 
 const DateInput = forwardRef(function DateInput(
-  { value = "", onChange, min, max, name, id, className = "", disabled = false, required = false, placeholder = "Select date", ...rest },
+  {
+    value = "", onChange, min, max, name, id, className = "", disabled = false, required = false, placeholder = "Select date",
+    isDateDisabled, onViewChange, blackoutLoading = false, legend, ...rest
+  },
   ref,
 ) {
   const inputRef = useRef(null);
@@ -54,6 +63,8 @@ const DateInput = forwardRef(function DateInput(
   const minIso = parseIso(min) ? min : "";
   const maxIso = parseIso(max) ? max : "";
   const outOfRange = useCallback((iso) => (minIso && iso < minIso) || (maxIso && iso > maxIso), [minIso, maxIso]);
+  const blackout = useCallback((iso) => (isDateDisabled ? isDateDisabled(iso) || false : false), [isDateDisabled]);
+  const unpickable = useCallback((iso) => Boolean(outOfRange(iso) || blackoutLoading || blackout(iso)), [outOfRange, blackoutLoading, blackout]);
 
   const clampToRange = useCallback((iso) => {
     if (minIso && iso < minIso) return minIso;
@@ -77,11 +88,17 @@ const DateInput = forwardRef(function DateInput(
   }, [onChange, name, id]);
 
   const pick = (iso) => {
-    if (outOfRange(iso)) return;
+    if (unpickable(iso)) return;
     emit(iso);
     setOpen(false);
     inputRef.current?.focus({ preventScroll: true });
   };
+
+  const viewYear = (parseIso(cursor) || parseIso(todayIso())).y;
+  const viewMonth = (parseIso(cursor) || parseIso(todayIso())).m;
+  useEffect(() => {
+    if (open && onViewChange) onViewChange(viewYear, viewMonth);
+  }, [open, viewYear, viewMonth, onViewChange]);
 
   // Follow the field while scrolling; close on outside click.
   useEffect(() => {
@@ -142,9 +159,23 @@ const DateInput = forwardRef(function DateInput(
           if (!day) return <span key={`e${index}`} />;
           const iso = toIso(c.y, c.m, day);
           const blocked = outOfRange(iso);
-          const classes = ["uxd-day", iso === value && "selected", iso === today && "today", iso === cursor && "cursor", blocked && "blocked"].filter(Boolean).join(" ");
+          const black = !blocked && blackout(iso);
+          const loadingDay = !blocked && !black && blackoutLoading;
+          const classes = [
+            "uxd-day", iso === value && "selected", iso === today && "today", iso === cursor && "cursor",
+            blocked && "blocked", black && `blackout tone-${black.tone || "muted"}`, loadingDay && "loading",
+          ].filter(Boolean).join(" ");
           return (
-            <button key={iso} type="button" tabIndex={-1} className={classes} disabled={blocked} onClick={() => pick(iso)}>
+            <button
+              key={iso}
+              type="button"
+              tabIndex={-1}
+              className={classes}
+              disabled={blocked}
+              aria-disabled={black || loadingDay ? "true" : undefined}
+              title={black ? black.label : undefined}
+              onClick={() => pick(iso)}
+            >
               {day}
             </button>
           );
@@ -210,9 +241,16 @@ const DateInput = forwardRef(function DateInput(
           <button type="button" tabIndex={-1} className="uxd-nav" onClick={() => step(1)} aria-label="Next"><ChevronRight size={18} /></button>
         </div>
         {view === "days" ? renderDays() : view === "months" ? renderMonths() : renderYears()}
+        {view === "days" && (blackoutLoading || legend?.length) ? (
+          <div className="uxd-legend">
+            {blackoutLoading ? <span className="uxd-legend-loading">Checking available dates…</span> : legend.map((item) => (
+              <span key={item.label}><i className={`tone-${item.tone || "muted"}`} />{item.label}</span>
+            ))}
+          </div>
+        ) : null}
         <div className="uxd-foot">
           {!required && value ? <button type="button" tabIndex={-1} className="uxd-link muted" onClick={() => { emit(""); setOpen(false); }}>Clear</button> : <span />}
-          <button type="button" tabIndex={-1} className="uxd-link" disabled={outOfRange(today)} onClick={() => pick(today)}>Today</button>
+          <button type="button" tabIndex={-1} className="uxd-link" disabled={unpickable(today)} onClick={() => pick(today)}>Today</button>
         </div>
       </div>,
       document.body,
@@ -235,7 +273,6 @@ const DateInput = forwardRef(function DateInput(
         inputMode="none"
         autoComplete="off"
         aria-haspopup="dialog"
-        aria-expanded={open}
         onChange={() => {}}
         onPaste={(event) => event.preventDefault()}
         onClick={() => (open ? closePicker() : openPicker())}
@@ -256,6 +293,20 @@ const DateInput = forwardRef(function DateInput(
         .uxd-day.cursor:not(.selected){background:#eaf5fb}
         .uxd-day.selected{background:#2c7fb8;color:#fff}
         .uxd-day.blocked{color:#c3cfd5;cursor:not-allowed;text-decoration:line-through}
+        .uxd-day.blackout{cursor:not-allowed;text-decoration:line-through;font-weight:500}
+        .uxd-day.blackout:hover{background:transparent}
+        .uxd-day.blackout.tone-muted{color:#b7c5cc}
+        .uxd-day.blackout.tone-full{color:#d08a84;background:#fdf1f0}
+        .uxd-day.blackout.tone-off{color:#c2a36b;background:#fdf8ec}
+        .uxd-day.loading{color:#c3cfd5;cursor:wait}
+        .uxd-legend{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:8px;font-size:11.5px;font-weight:600;color:#6f8793}
+        .uxd-legend span{display:inline-flex;align-items:center;gap:5px}
+        .uxd-legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+        .uxd-legend i.tone-available{background:#fff;box-shadow:inset 0 0 0 1.5px #2c7fb8}
+        .uxd-legend i.tone-muted{background:#e9eff2}
+        .uxd-legend i.tone-full{background:#f6d4d1}
+        .uxd-legend i.tone-off{background:#f3e3bd}
+        .uxd-legend-loading{color:#2c7fb8}
         .uxd-grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:4px 0}
         .uxd-cell{height:44px;border:0;border-radius:10px;background:#f6fbfd;font:inherit;font-size:14px;font-weight:700;color:#1d3a4a;cursor:pointer}
         .uxd-cell:hover:not(:disabled){background:#eaf5fb}
