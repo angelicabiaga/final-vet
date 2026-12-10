@@ -107,30 +107,57 @@ async function sendApprovalEmail(to: string, name: string, link: string, deviceN
   const apiKey = Deno.env.get("RESEND_API_KEY");
   if (!apiKey) throw new Error("RESEND_API_KEY is not configured.");
   const from = Deno.env.get("RESEND_FROM_EMAIL") || "PawCruz <onboarding@resend.dev>";
+
+  // One detail per block (label above value) so it reads well on a phone.
+  const detail = (label: string, value: string) => `
+    <tr><td style="padding:12px 16px;border-bottom:1px solid #dcedf5">
+      <div style="font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#7a8f99;margin-bottom:3px">${label}</div>
+      <div style="font-size:15px;font-weight:700;color:#1d3a4a;line-height:1.4">${escapeHtml(value)}</div>
+    </td></tr>`;
+
+  const html = `<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#eef7fb">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef7fb;padding:20px 10px">
+    <tr><td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:16px;border:1px solid #dceff6;font-family:Arial,Helvetica,sans-serif">
+        <tr><td style="background:#2c7fb8;border-radius:16px 16px 0 0;padding:16px 22px;color:#ffffff;font-size:18px;font-weight:700">🐾 PawCruz</td></tr>
+        <tr><td style="padding:24px 22px 8px">
+          <h1 style="margin:0 0 10px;font-size:21px;line-height:1.3;color:#1d3a4a">Is this you trying to log in?</h1>
+          <p style="margin:0;font-size:15px;line-height:1.55;color:#55707c">Hi ${escapeHtml(name || "there")}, someone entered the correct password for your PawCruz account on a new device.</p>
+        </td></tr>
+        <tr><td style="padding:16px 22px">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f9fc;border:1px solid #dcedf5;border-radius:12px;border-collapse:separate">
+            ${detail("Device", deviceName || "Unknown device")}
+            ${detail("Location", location || "Unknown")}
+            ${detail("Time", when)}
+          </table>
+        </td></tr>
+        <tr><td style="padding:6px 22px 8px" align="center">
+          <a href="${escapeHtml(link)}" style="display:block;background:#2c7fb8;color:#ffffff;text-decoration:none;font-size:16px;font-weight:700;padding:15px 20px;border-radius:12px;text-align:center">Review this login</a>
+        </td></tr>
+        <tr><td style="padding:12px 22px 0">
+          <p style="margin:0;font-size:14px;line-height:1.55;color:#55707c">On the next page, tap <b>Yes, it's me</b> to let the device in, or <b>No, deny</b> to block it. The link expires in ${APPROVAL_MINUTES} minutes.</p>
+        </td></tr>
+        <tr><td style="padding:14px 22px 24px">
+          <div style="background:#fdeeee;border-radius:10px;padding:12px 14px;font-size:14px;line-height:1.5;color:#a8342d"><b>Not you?</b> Deny it and change your password right away.</div>
+        </td></tr>
+      </table>
+      <p style="margin:14px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#8aa0ab">PawCruz Veterinary Clinic · Ref ${escapeHtml(when)}</p>
+    </td></tr>
+  </table>
+</body></html>`;
+
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       from,
       to: [to],
-      subject: "PawCruz: Is this you trying to log in?",
-      html: `
-        <div style="font-family:Arial,sans-serif;background:#f4fbfe;padding:32px;color:#20313b">
-          <div style="max-width:520px;margin:auto;background:white;border-radius:18px;padding:30px;border:1px solid #dceff6">
-            <h2 style="margin:0 0 8px;color:#318fbe">Is this you trying to log in?</h2>
-            <p style="margin:0 0 18px;color:#60717a">Hi ${escapeHtml(name || "there")}, someone entered the correct password for your PawCruz account on a new device.</p>
-            <table style="width:100%;background:#edf9fd;border-radius:14px;padding:14px 16px;margin-bottom:22px;font-size:14px;color:#20313b">
-              <tr><td style="color:#60717a;padding:3px 0;width:90px">Device</td><td style="font-weight:700">${escapeHtml(deviceName || "Unknown device")}</td></tr>
-              <tr><td style="color:#60717a;padding:3px 0">Location</td><td style="font-weight:700">${escapeHtml(location || "Unknown")}</td></tr>
-              <tr><td style="color:#60717a;padding:3px 0">Time</td><td style="font-weight:700">${escapeHtml(when)}</td></tr>
-            </table>
-            <div style="text-align:center;margin-bottom:20px">
-              <a href="${escapeHtml(link)}" style="display:inline-block;background:#2c7fb8;color:#ffffff;text-decoration:none;font-weight:700;padding:14px 28px;border-radius:12px">Review this login</a>
-            </div>
-            <p style="margin:0;color:#60717a;font-size:13px">The link expires in ${APPROVAL_MINUTES} minutes. On the next page, tap <b>Yes, it's me</b> to let the device in, or <b>No, deny</b> to block it.</p>
-            <p style="margin:10px 0 0;color:#a8342d;font-size:13px">If this wasn't you, deny it and change your password right away.</p>
-          </div>
-        </div>`,
+      // The time in the subject keeps each request its own email, so Gmail
+      // doesn't fold it into older ones and hide it as "quoted text".
+      subject: `PawCruz login request · ${when}`,
+      html,
     }),
   });
   const data = await response.json().catch(() => ({}));

@@ -145,7 +145,7 @@ export default function LoginApproval() {
 
         {state === 'waiting' && (
           <ol className='la-steps'>
-            <li>Open the email <strong>"PawCruz: Is this you trying to log in?"</strong></li>
+            <li>Open the email <strong>"PawCruz login request"</strong>.</li>
             <li>Click <strong>Review this login</strong>, then <strong>Yes, it's me</strong>.</li>
             <li>This page will log you in automatically.</li>
           </ol>
