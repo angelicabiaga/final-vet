@@ -1309,7 +1309,7 @@ export default function Register() {
               </label>
 
               <label className="register-field">
-                <span>Contact Number<span className="required-mark"> *</span></span>
+                <span>Mobile Number<span className="required-mark"> *</span></span>
 
                 <input
                   ref={registerFieldRef("phone")}

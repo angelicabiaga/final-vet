@@ -169,7 +169,7 @@ const AdminCreateAccount = ({ navigation, route }) => {
             <Text style={localStyles.fieldLabel}>Email<Text style={localStyles.requiredMark}> *</Text></Text>
             <TextInput value={form.email} onChangeText={(value) => updateForm('email', value)} style={localStyles.fieldInput} placeholder="Enter email address" placeholderTextColor="#8aa2b4" autoCapitalize="none" keyboardType="email-address" />
 
-            <Text style={localStyles.fieldLabel}>Contact Number<Text style={localStyles.requiredMark}> *</Text></Text>
+            <Text style={localStyles.fieldLabel}>Mobile Number<Text style={localStyles.requiredMark}> *</Text></Text>
             <TextInput value={form.contactNumber} onChangeText={(value) => updateForm('contactNumber', sanitizePhoneInput(value))} style={localStyles.fieldInput} placeholder="09XXXXXXXXX" placeholderTextColor="#8aa2b4" keyboardType="number-pad" maxLength={11} />
 
             <Text style={localStyles.fieldLabel}>Registration Date</Text>

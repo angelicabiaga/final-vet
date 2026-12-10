@@ -32,7 +32,7 @@ export function duplicateFieldMessage(error) {
   const lower = text.toLowerCase();
   if (lower.includes("username")) return "That username is already taken. Please choose another one.";
   if (lower.includes("email")) return "That email is already registered.";
-  if (lower.includes("phone")) return "That phone number is already registered.";
+  if (lower.includes("phone")) return "That mobile number is already registered.";
   return null;
 }
 
@@ -40,7 +40,7 @@ function friendlyCheckViolation(error) {
   const text = String(error.message || error.details || "").toLowerCase();
   if (text.includes("address")) return "A complete address is required to register a pet owner.";
   if (text.includes("password")) return "The password does not meet the clinic's security requirements.";
-  if (text.includes("phone")) return "Please enter a valid phone number.";
+  if (text.includes("phone")) return "Please enter a valid mobile number.";
   if (text.includes("email")) return "Please enter a valid email address.";
   return null;
 }

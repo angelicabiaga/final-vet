@@ -62,7 +62,7 @@ function validateVetProfileField(name, value) {
     }
     case "phone": {
       const trimmed = String(value || "").trim();
-      if (!trimmed) return "Contact number is required.";
+      if (!trimmed) return "Mobile number is required.";
       return isValidPhMobile(trimmed) ? "" : INVALID_PH_MOBILE_MESSAGE;
     }
     case "address":
@@ -338,7 +338,7 @@ export default function VeterinarianProfileDetail({ vetId, viewerProfile }) {
     { icon: UserRound, label: "Full name", value: vet.full_name },
     { icon: AtSign, label: "Username", value: vet.username ? `@${vet.username}` : "" },
     { icon: Mail, label: "Email", value: vet.email },
-    { icon: Phone, label: "Contact number", value: vet.phone },
+    { icon: Phone, label: "Mobile number", value: vet.phone },
     { icon: MapPin, label: "Address", value: vet.address },
     { icon: Stethoscope, label: "Specialization", value: vet.specialization },
   ];
@@ -418,7 +418,7 @@ export default function VeterinarianProfileDetail({ vetId, viewerProfile }) {
                 <label><span>Email</span><div className="vpd-locked" title="Email can't be changed"><Mail size={16} /><span>{form.email || "—"}</span><Lock size={15} /></div></label>
               </div>
               <div className="vpd-pair">
-                <label><span>Contact number<span className="required-mark"> *</span></span>
+                <label><span>Mobile number<span className="required-mark"> *</span></span>
                   <input ref={registerFieldRef("phone")} className={invalidClass(fieldErrors, "phone")} type="tel" inputMode="numeric" maxLength={11} value={form.phone} onChange={(e) => field("phone", sanitizePhoneInput(e.target.value))} placeholder="09XXXXXXXXX" required />
                   {fieldErrors.phone && <span className="field-error-text">{fieldErrors.phone}</span>}
                 </label>

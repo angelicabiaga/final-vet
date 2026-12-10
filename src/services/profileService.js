@@ -40,7 +40,7 @@ function normalizeProfile(values, role) {
   if (payload.full_name.split(/\s+/).filter(Boolean).length < 2) throw new Error("First name and last name are both required.");
   if (!/^[a-z0-9_.-]{3,30}$/.test(payload.username)) throw new Error("Username must contain 3–30 letters, numbers, dots, dashes, or underscores.");
   if (!/^\S+@\S+\.\S+$/.test(payload.email)) throw new Error("Enter a valid email address.");
-  if (role === "pet_owner" && !payload.phone) throw new Error("Contact number is required.");
+  if (role === "pet_owner" && !payload.phone) throw new Error("Mobile number is required.");
   if (payload.phone && !isValidPhMobile(payload.phone)) throw new Error(INVALID_PH_MOBILE_MESSAGE);
   return payload;
 }
@@ -62,7 +62,7 @@ export async function updateProfile(profileId, values, role) {
 
 export async function requestProfileUpdate(profileId, values, role) {
   const payload = normalizeProfile(values, role);
-  if (!payload.phone) throw new Error(role === "pet_owner" ? "Contact number is required." : "Phone number is required.");
+  if (!payload.phone) throw new Error(role === "pet_owner" ? "Mobile number is required." : "Mobile number is required.");
   if (!payload.address) throw new Error("Address is required.");
   await ensureNoDuplicate(profileId, payload);
   const { data: current, error } = await supabase.from("profiles").select("id,email").eq("id", profileId).single();

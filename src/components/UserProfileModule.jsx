@@ -35,7 +35,7 @@ function validateProfileField(name, value, isOwner) {
       return String(value || "").trim() ? "" : "Address is required.";
     case "phone": {
       const trimmed = String(value || "").trim();
-      if (!trimmed) return isOwner ? "Contact number is required." : "Phone number is required.";
+      if (!trimmed) return isOwner ? "Mobile number is required." : "Mobile number is required.";
       return isValidPhMobile(trimmed) ? "" : INVALID_PH_MOBILE_MESSAGE;
     }
     default:
@@ -354,7 +354,7 @@ export default function UserProfileModule({ profile, title = "My Profile", child
             <label><span>Middle name <em>(Optional)</em></span><input value={form.middleName} onChange={(e) => field("middleName", e.target.value)} /></label>
             <label><span>Email address<span className="required-mark"> *</span></span><div className={`pfInputIcon${fieldErrors.email ? " field-invalid" : ""}`}><Mail size={16} /><input ref={registerDetailFieldRef("email")} type="email" value={form.email} onChange={(e) => field("email", e.target.value.replace(/\s/g, ""))} autoComplete="email" required /></div>{fieldErrors.email && <span className="field-error-text">{fieldErrors.email}</span>}{form.email.trim().toLowerCase() !== String(saved.email || "").toLowerCase() && !fieldErrors.email && <small className="pfFieldNote">A verification code will be sent to your current email address to confirm this change.</small>}</label>
             <label><span>Username<span className="required-mark"> *</span></span><div className={`pfInputIcon${fieldErrors.username ? " field-invalid" : ""}`}><AtSign size={16} /><input ref={registerDetailFieldRef("username")} value={form.username} onChange={(e) => field("username", e.target.value.replace(/\s/g, ""))} maxLength={30} autoComplete="username" required /></div>{fieldErrors.username && <span className="field-error-text">{fieldErrors.username}</span>}</label>
-            <label><span>{isOwner ? "Contact number" : "Phone number"}<span className="required-mark"> *</span></span><input ref={registerDetailFieldRef("phone")} className={invalidClass(fieldErrors, "phone")} type="tel" inputMode="numeric" maxLength={11} value={form.phone} onChange={(e) => field("phone", sanitizePhoneInput(e.target.value))} placeholder="09XXXXXXXXX" required />{fieldErrors.phone && <span className="field-error-text">{fieldErrors.phone}</span>}</label>
+            <label><span>{isOwner ? "Mobile number" : "Mobile number"}<span className="required-mark"> *</span></span><input ref={registerDetailFieldRef("phone")} className={invalidClass(fieldErrors, "phone")} type="tel" inputMode="numeric" maxLength={11} value={form.phone} onChange={(e) => field("phone", sanitizePhoneInput(e.target.value))} placeholder="09XXXXXXXXX" required />{fieldErrors.phone && <span className="field-error-text">{fieldErrors.phone}</span>}</label>
             <label><span>Address<span className="required-mark"> *</span></span><input ref={registerDetailFieldRef("address")} className={invalidClass(fieldErrors, "address")} value={form.address} onChange={(e) => field("address", e.target.value)} placeholder="House no., street, city" autoComplete="street-address" required />{fieldErrors.address && <span className="field-error-text">{fieldErrors.address}</span>}</label>
             <label><span>Role</span><div className="pfLocked pfRoleField"><span>{role || "—"}</span><Lock size={15} /></div></label>
             <button className="pfSubmit" disabled={saving}><Save size={17} /> {saving ? "Saving…" : "Save Changes"}</button>

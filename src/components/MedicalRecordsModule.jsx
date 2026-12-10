@@ -3042,7 +3042,7 @@ export default function MedicalRecordsModule({
                       <div><dt>Markings</dt><dd>{selectedPet?.color || "—"}</dd></div>
                       <div><dt>Microchip No.</dt><dd>{selectedPet?.microchip_number || "—"}</dd></div>
                       <div><dt>Guardian</dt><dd>{selectedPet?.owner?.full_name || "—"}</dd></div>
-                      <div><dt>Phone No.</dt><dd>{selectedPet?.owner?.phone || "—"}</dd></div>
+                      <div><dt>Mobile No.</dt><dd>{selectedPet?.owner?.phone || "—"}</dd></div>
                     </dl>
                   </div>
 
@@ -3557,7 +3557,7 @@ export default function MedicalRecordsModule({
               </div>
             </div>
             <dl className="mrp-profile-fields">
-              <div><dt>Phone</dt><dd>{selectedPet.owner.phone || "—"}</dd></div>
+              <div><dt>Mobile Number</dt><dd>{selectedPet.owner.phone || "—"}</dd></div>
               <div><dt>Email</dt><dd>{selectedPet.owner.email || "—"}</dd></div>
               <div className="mrp-profile-field-wide"><dt>Address</dt><dd>{selectedPet.owner.address || "—"}</dd></div>
             </dl>

@@ -35,7 +35,7 @@ const EMPTY_PET_FORM = {
 const BOOKING_FIELD_LABELS = {
   firstName: "First Name",
   lastName: "Last Name",
-  phone: "Phone Number",
+  phone: "Mobile Number",
   email: "Email",
   address: "Address",
   ownerId: "Pet Owner",
@@ -728,7 +728,7 @@ export default function AppointmentForm({ profile, mode = "owner", guestOwner = 
               <label>Last Name<span className="required-mark"> *</span><input ref={registerGuestFieldRef("lastName")} className={invalidClass(fieldErrors, "lastName")} required value={guestForm.lastName} disabled={!!ownerRecord} onChange={event => updateGuestField("lastName", event.target.value)} placeholder="Enter last name" />{fieldErrors.lastName && <span className="field-error-text">{fieldErrors.lastName}</span>}</label>
             </div>
             <div className="two-cols">
-              <label>Phone Number<span className="required-mark"> *</span><input ref={registerGuestFieldRef("phone")} className={invalidClass(fieldErrors, "phone")} type="tel" inputMode="numeric" maxLength={11} required value={guestForm.phone} disabled={!!ownerRecord} onChange={event => updateGuestField("phone", sanitizePhoneInput(event.target.value))} placeholder="09XXXXXXXXX" />{fieldErrors.phone && <span className="field-error-text">{fieldErrors.phone}</span>}</label>
+              <label>Mobile Number<span className="required-mark"> *</span><input ref={registerGuestFieldRef("phone")} className={invalidClass(fieldErrors, "phone")} type="tel" inputMode="numeric" maxLength={11} required value={guestForm.phone} disabled={!!ownerRecord} onChange={event => updateGuestField("phone", sanitizePhoneInput(event.target.value))} placeholder="09XXXXXXXXX" />{fieldErrors.phone && <span className="field-error-text">{fieldErrors.phone}</span>}</label>
               <label>Email<span className="required-mark"> *</span><input ref={registerGuestFieldRef("email")} className={invalidClass(fieldErrors, "email")} required type="email" value={guestForm.email} disabled={!!ownerRecord} onChange={event => updateGuestField("email", event.target.value)} placeholder="Enter email address" />{fieldErrors.email && <span className="field-error-text">{fieldErrors.email}</span>}</label>
             </div>
             <label>Address<span className="required-mark"> *</span><input ref={registerGuestFieldRef("address")} className={invalidClass(fieldErrors, "address")} required value={guestForm.address} disabled={!!ownerRecord} onChange={event => updateGuestField("address", event.target.value)} placeholder="Enter home address" />{fieldErrors.address && <span className="field-error-text">{fieldErrors.address}</span>}</label>
@@ -784,7 +784,7 @@ export default function AppointmentForm({ profile, mode = "owner", guestOwner = 
                       <thead>
                         <tr>
                           <th>Pet Owner</th>
-                          <th>Contact Number</th>
+                          <th>Mobile Number</th>
                           <th>Email Address</th>
                           <th>Actions</th>
                         </tr>
@@ -1049,7 +1049,7 @@ export default function AppointmentForm({ profile, mode = "owner", guestOwner = 
             </div>
             <dl className="appt-profile-fields">
               <div><dt>Username</dt><dd>@{viewOwnerProfile.username}</dd></div>
-              <div><dt>Contact Number</dt><dd>{viewOwnerProfile.phone || "Not recorded"}</dd></div>
+              <div><dt>Mobile Number</dt><dd>{viewOwnerProfile.phone || "Not recorded"}</dd></div>
               <div><dt>Email Address</dt><dd>{viewOwnerProfile.email || "Not recorded"}</dd></div>
               <div><dt>Address</dt><dd>{viewOwnerProfile.address || "Not recorded"}</dd></div>
             </dl>

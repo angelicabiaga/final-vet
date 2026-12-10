@@ -227,7 +227,7 @@ export function downloadPrescriptionNoticePdf(prescription, meta = {}) {
   // value wraps (growing the row's own height) instead of overlapping the
   // label or running past the page margin.
   const labelColWidth = Math.max(
-    pdf.getTextWidth("Veterinarian Contact Number"),
+    pdf.getTextWidth("Veterinarian Mobile Number"),
     pdf.getTextWidth("Veterinary License Number")
   ) + 6;
   const valueColX = 20 + labelColWidth;
@@ -248,7 +248,7 @@ export function downloadPrescriptionNoticePdf(prescription, meta = {}) {
   infoRow("Pet owner", meta.ownerName || "—");
   infoRow("Pet", meta.petName || "—");
   infoRow("Prescribing Veterinarian", withDrTitle(meta.veterinarianName, "—"));
-  infoRow("Veterinarian Contact Number", meta.veterinarianPhone || "N/A");
+  infoRow("Veterinarian Mobile Number", meta.veterinarianPhone || "N/A");
   infoRow("Veterinary License Number", meta.veterinarianLicense || "N/A");
 
   y += 3;
@@ -320,12 +320,12 @@ function buildPrescriptionPadPdf(prescriptions, meta = {}) {
   y += 11;
 
   pdf.setFontSize(10.5);
-  // "Veterinarian Contact Number" / "Veterinary License Number" are wider
+  // "Veterinarian Mobile Number" / "Veterinary License Number" are wider
   // than the 40mm default label column below fits -- measured once here so
   // those three rows get a column wide enough that the label never runs
   // into the value. Other rows keep the original, already-fine default.
   const vetLabelWidth = Math.max(
-    pdf.getTextWidth("Veterinarian Contact Number"),
+    pdf.getTextWidth("Veterinarian Mobile Number"),
     pdf.getTextWidth("Veterinary License Number"),
     pdf.getTextWidth("Prescribing Veterinarian")
   ) + 4;
@@ -351,7 +351,7 @@ function buildPrescriptionPadPdf(prescriptions, meta = {}) {
   };
 
   fieldRow("Prescribing Veterinarian", withDrTitle(meta.veterinarianName, "—"), vetLabelWidth);
-  fieldRow("Veterinarian Contact Number", meta.veterinarianPhone || "N/A", vetLabelWidth);
+  fieldRow("Veterinarian Mobile Number", meta.veterinarianPhone || "N/A", vetLabelWidth);
   fieldRow("Veterinary License Number", meta.veterinarianLicense || "N/A", vetLabelWidth);
   fieldRow("Client / Pet Owner", meta.ownerName || "—");
   if (meta.ownerAddress) fieldRow("Address", meta.ownerAddress);
@@ -789,7 +789,7 @@ export async function printMedicalRecordDocument(record, pet, meta = {}) {
   fieldGrid(
     [
       ["Full Name", pet.owner?.full_name],
-      ["Contact Number", pet.owner?.phone],
+      ["Mobile Number", pet.owner?.phone],
       ["Email", pet.owner?.email],
       ["Address", pet.owner?.address],
     ],
@@ -800,7 +800,7 @@ export async function printMedicalRecordDocument(record, pet, meta = {}) {
   fieldGrid(
     [
       ["Attending Veterinarian", withDrTitle(meta.veterinarianName)],
-      ["Veterinarian Contact Number", meta.veterinarianPhone],
+      ["Veterinarian Mobile Number", meta.veterinarianPhone],
       ["Veterinary License Number", meta.veterinarianLicense],
     ],
     2

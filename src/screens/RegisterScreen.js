@@ -280,7 +280,7 @@ const RegisterScreen = ({ navigation }) => {
                   </View>
 
                   <View onLayout={(e) => { fieldPositions.current.phone = e.nativeEvent.layout.y; }}>
-                    <Text style={styles.label}>Contact Number</Text>
+                    <Text style={styles.label}>Mobile Number</Text>
                     <TextInput
                       ref={(el) => { fieldRefs.current.phone = el; }}
                       style={[styles.input, fieldErrors.phone && styles.inputInvalid]}

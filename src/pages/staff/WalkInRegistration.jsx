@@ -289,7 +289,7 @@ export default function WalkInRegistration({ profile }) {
               <thead>
                 <tr>
                   <th>Pet Owner</th>
-                  <th>Contact Number</th>
+                  <th>Mobile Number</th>
                   <th>Email Address</th>
                   <th>Registered Pets</th>
                   <th>Actions</th>
@@ -310,7 +310,7 @@ export default function WalkInRegistration({ profile }) {
                         <span className="wr-owner-name">{owner.full_name || "Unnamed Owner"}</span>
                       </button>
                     </td>
-                    <td data-label="Contact Number">
+                    <td data-label="Mobile Number">
                       {owner.phone ? <span className="wr-cell-text">{owner.phone}</span> : <NotRecorded />}
                     </td>
                     <td data-label="Email Address">
@@ -448,7 +448,7 @@ export default function WalkInRegistration({ profile }) {
                     <strong>{profileOwner.email || <NotRecorded />}</strong>
                   </div>
                   <div className="wr-profile-field">
-                    <span>Contact Number</span>
+                    <span>Mobile Number</span>
                     <strong>{profileOwner.phone || <NotRecorded />}</strong>
                   </div>
                   <div className="wr-profile-field">

@@ -595,7 +595,7 @@ const StaffUserManagement = ({ navigation, route }) => {
           ) : (
             <View style={localStyles.emptyCard} onLayout={handleAccountsSectionLayout}>
               <Text style={localStyles.emptyTitle}>No pet owner accounts found</Text>
-              <Text style={localStyles.emptyText}>Try another username, contact number, or status filter.</Text>
+              <Text style={localStyles.emptyText}>Try another username, mobile number, or status filter.</Text>
             </View>
           )}
         </ScrollView>

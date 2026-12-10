@@ -318,7 +318,7 @@ export async function registerPetOwner(values) {
     if (existing.some((row) => row.username === clean.username || row.email === clean.email)) {
       throw new Error("That username or email is already registered.");
     }
-    throw new Error("That phone number is already registered.");
+    throw new Error("That mobile number is already registered.");
   }
   await createAndSendOtp(clean.email, "register", clean);
   return { requiresOtp: true, email: clean.email, purpose: "register" };

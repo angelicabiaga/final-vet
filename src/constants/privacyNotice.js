@@ -24,7 +24,7 @@ export const PRIVACY_NOTICE_SECTIONS = [
   {
     heading: "Information We Collect",
     body:
-      "When you create a Pet Owner account, we collect your full name, username, email address, contact number, and home address. Additional information -- such as your pets' details, appointment history, and medical records -- is collected as you use the clinic's services.",
+      "When you create a Pet Owner account, we collect your full name, username, email address, mobile number, and home address. Additional information -- such as your pets' details, appointment history, and medical records -- is collected as you use the clinic's services.",
   },
   {
     heading: "How We Use Your Information",

@@ -862,7 +862,7 @@ const StaffProfile = ({ navigation, route }) => {
             <View style={styles.modalCard}>
               <Text style={styles.modalTitle}>Required Fields</Text>
               <Text style={styles.modalMessage}>
-                Please complete all required staff fields correctly before saving your profile. Contact number must be exactly 11 digits.
+                Please complete all required staff fields correctly before saving your profile. Mobile number must be exactly 11 digits.
               </Text>
               <TouchableOpacity
                 style={styles.modalPrimaryButtonFull}

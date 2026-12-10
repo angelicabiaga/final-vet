@@ -263,7 +263,7 @@ export default function PetManagementModule({
 
   // Small, bounded list (a clinic's active veterinarians) reused from the
   // existing exported function, just to resolve veterinarian_id -> profile
-  // (name, contact number) for display on consultation cards and the
+  // (name, mobile number) for display on consultation cards and the
   // printed record -- looked up by id only, never by name, and never
   // persisted onto the record itself; no schema change.
   useEffect(() => {

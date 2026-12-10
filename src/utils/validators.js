@@ -12,7 +12,7 @@ export function validateImageFile(file) {
 }
 
 export const PH_MOBILE_REGEX = /^09\d{9}$/;
-export const INVALID_PH_MOBILE_MESSAGE = "Enter an 11-digit contact number (numbers only, e.g. 09XXXXXXXXX).";
+export const INVALID_PH_MOBILE_MESSAGE = "Enter an 11-digit mobile number (numbers only, e.g. 09XXXXXXXXX).";
 
 export function isValidPhMobile(value) {
   return PH_MOBILE_REGEX.test(String(value || "").trim());

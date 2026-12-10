@@ -263,7 +263,7 @@ const AdminUserManagement = ({ navigation, route }) => {
 
                 <View style={styles.metaGrid}>
                   <View style={styles.metaItem}><Text style={styles.metaLabel}>Email</Text><Text style={styles.metaValue} numberOfLines={2}>{user.email}</Text></View>
-                  <View style={styles.metaItem}><Text style={styles.metaLabel}>Contact Number</Text><Text style={styles.metaValue}>{user.contactNumber}</Text></View>
+                  <View style={styles.metaItem}><Text style={styles.metaLabel}>Mobile Number</Text><Text style={styles.metaValue}>{user.contactNumber}</Text></View>
                   <View style={styles.metaItem}><Text style={styles.metaLabel}>Role</Text><View style={[styles.roleBadge, { backgroundColor: roleColors.bg }]}><Text style={[styles.roleBadgeText, { color: roleColors.text }]}>{user.role}</Text></View></View>
                   <View style={styles.metaItem}><Text style={styles.metaLabel}>Account Status</Text><View style={[styles.statusBadge, { backgroundColor: statusColors.bg, borderColor: statusColors.border }]}><Text style={[styles.statusBadgeText, { color: statusColors.text }]}>{user.accountStatus}</Text></View></View>
                   <View style={styles.metaItem}><Text style={styles.metaLabel}>Date Registered</Text><Text style={styles.metaValue}>{user.dateRegistered}</Text></View>
