@@ -145,6 +145,12 @@ export function downloadInvoicePdf(transaction) {
   pdf.line(20, y, 190, y);
   y += 8;
 
+  // Prices are VAT-inclusive (12%): show the VATable sales and VAT parts.
+  const invoiceTotal = Number(transaction.total_amount || 0);
+  const vatableSales = Math.round((invoiceTotal / 1.12) * 100) / 100;
+  pdf.setFont("helvetica", "normal");
+  infoRow("VATable sales", money(vatableSales));
+  infoRow("VAT (12%)", money(Math.round((invoiceTotal - vatableSales) * 100) / 100));
   pdf.setFont("helvetica", "bold");
   infoRow("Total", money(transaction.total_amount));
   pdf.setFont("helvetica", "normal");
